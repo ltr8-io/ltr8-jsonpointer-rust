@@ -56,8 +56,8 @@ cargo build --locked --target thumbv7m-none-eabi    # a target with no standard 
 CI runs the job on Rust 1.85, the oldest `Cargo.toml` admits, and on the newest released. The
 toolchains come from the `rustup` on the runner, and no action but the checkout is used. A
 toolchain is named on the command line to run another than the default: `cargo +1.85 test`. The
-test of `tests/limits.rs` that refuses a text of 1 GiB makes it of zero bytes, which are never
-touched.
+test of `tests/limits.rs` that refuses a text of 1 GiB makes it of zero bytes, which no read
+touches.
 
 The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
 any other. **A suite that is not fetched fails the tests**, and is never skipped.
@@ -102,8 +102,9 @@ permanent. The steps are not written yet.
 ## Conventions
 
 - No runtime dependency, and `serde_json` the only dev-dependency, at 1.0.30, the oldest that is
-  tested (`scripts/test-lowest.sh`). `#![no_std]` with `alloc`, and no unsafe code, which
-  `Cargo.toml` forbids.
+  tested (`scripts/test-lowest.sh`). `#![no_std]` with `alloc`, and no unsafe code in the
+  library, which `src/lib.rs` forbids. `Cargo.toml` denies it elsewhere, and `tests/allocations.rs`
+  alone allows it, for an allocator that counts.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. The public surface is the one place a
   comment says what.
@@ -131,10 +132,12 @@ Each is easy to break silently; the test that holds it is named.
   fault of the suite and not a clamp (`an_index_past_the_end_of_its_text_is_a_fault`), a suite not
   fetched fails (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by name
   (`a_suite_of_another_version_is_refused_by_name`).
-- **The length is judged first, from the length of the text, and no byte is read**: a text past a
-  limit, or short of one, is refused for that whatever else is wrong, and a text of 1 GiB at the
-  same cost (`the_length_is_refused_whatever_else_is_wrong`,
-  `a_text_of_any_size_is_refused_for_its_size_alone`, and the suite's `choice-length-limit`).
+- **The length is judged first, from the length of the text alone**: a text past a limit, or short
+  of one, is refused for that whatever else is wrong (`the_length_is_refused_whatever_else_is_wrong`
+  and the suite's `choice-length-limit`). The judging is given a number and no byte
+  (`the_length_is_judged_from_the_number_alone`, a unit test of `src/parser.rs`), and a text of
+  1 GiB of zeros that no read touches is refused for its length
+  (`a_text_of_any_size_is_refused_for_its_size_alone`).
 - **The default maximum is 1,024 octets for a pointer and 8,192 for a fragment, and the upper
   bounds are 8,192 and 65,536**, each read at its size and one more, through every read
   (`a_pointer_of_1024_octets_is_read_and_one_more_is_refused`,
@@ -143,8 +146,8 @@ Each is easy to break silently; the test that holds it is named.
   length (`a_range_is_held_to_its_own_length`).
 - **A text is counted as it is written**, `~0` as two and `%C3%A9` as six, and a character as its
   octets (the same tests, and `a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read`).
-- **Options that admit nothing make no parser**, with the message that says which, and options that
-  admit something do (`options_that_admit_nothing_make_no_parser`,
+- **Options that are not allowed or admit nothing make no parser**, with the message that says
+  which, and options that admit something do (`options_that_admit_nothing_make_no_parser`,
   `options_that_admit_something_make_a_parser`, `the_bound_and_the_default_are_each_kinds_own`). A
   setter called twice keeps the second (`an_option_given_twice_keeps_the_second`).
 - **The layers are the grammar of a fragment, the encoding, then the start and the escapes**, and
@@ -197,5 +200,13 @@ Each is easy to break silently; the test that holds it is named.
   wrap it (`a_read_gives_the_pointer_or_the_error_itself`).
 - **The library has no dependency** (`the_library_has_no_dependency`), and needs no standard
   library: CI builds for `thumbv7m-none-eabi`.
-- **`is_valid` allocates nothing**, which is held by its code alone: it calls the same judging as
-  `parse` and builds no text. The measurement shows it.
+- **`is_valid` allocates nothing, and `parse` allocates once**, a `String` of the size of the
+  text, which is its capacity (`tests/allocations.rs`, a counting allocator).
+- **The UTF-8 of every character and of every leading octet is Table 3-7's**, for a pointer and
+  for a fragment, `is_valid` and `parse`, against `str::from_utf8`
+  (`every_character_and_leading_octet_is_judged_as_the_host_does`).
+- **A pointer is written as a `String` is, and pads to a width**
+  (`a_pointer_pads_as_a_string_does`).
+- **The suite's reader refuses what the contract says it must fail**: a case of a token or of a
+  value with options, and an unknown member of an answer
+  (`a_case_of_a_token_or_a_value_with_options_fails`, `an_unknown_member_of_an_answer_fails`).

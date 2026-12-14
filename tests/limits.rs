@@ -250,13 +250,15 @@ fn a_text_of_any_size_is_refused_for_its_size_alone() {
     let size = 1usize << 30;
     let text = vec![0u8; size];
     for fragment in [false, true] {
+        // Each read is given the text itself, and no copy of it: a copy would touch every page.
         assert_eq!(
-            constraint(&plain(fragment, &text[..8193 + 1])[0].clone().unwrap_err()),
+            constraint(&read(fragment, &text).unwrap_err()),
             Constraint::MaxLength
         );
-        for answer in plain(fragment, &text) {
-            assert_eq!(constraint(&answer.unwrap_err()), Constraint::MaxLength);
-        }
+        assert_eq!(
+            constraint(&read(fragment, text.as_slice()).unwrap_err()),
+            Constraint::MaxLength
+        );
         assert!(!valid(fragment, &text));
         let bound = if fragment { 65536 } else { 8192 };
         let parser = if fragment {

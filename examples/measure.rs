@@ -10,7 +10,8 @@
 //! - `valid-pointer-many`, `valid-fragment-encoded`: the same, asked whether and nothing more.
 //! - `fault-start`, `fault-end`: a pointer of many tokens with a fault at its first byte, which is
 //!   not a `/`, or at its last, a `~`; `fault-encoding`: the last byte is an octet of no UTF-8.
-//! - `tokens`, `tokens-escaped`: the tokens of a pointer of many, all of them walked.
+//! - `tokens`, `tokens-one`, `tokens-escaped`: the tokens of a pointer of many, of one, and of many
+//!   with escapes, all of them walked.
 //! - `from-tokens`, `to-fragment`, `parent`, `child`: a pointer made,
 //!   written, shortened, lengthened.
 //! - `size-zero`: `octets` bytes of zero, more than the default limit of a pointer, refused for
@@ -96,11 +97,11 @@ fn main() {
                 |a| format!("{:?}", a.as_ref().expect_err("refused")),
             )
         }
-        "tokens" | "tokens-escaped" => {
-            let text = if what == "tokens" {
-                many("/a")
-            } else {
-                many("/~0~1")
+        "tokens" | "tokens-one" | "tokens-escaped" => {
+            let text = match what.as_str() {
+                "tokens" => many("/a"),
+                "tokens-one" => one(),
+                _ => many("/~0~1"),
             };
             let pointer = parser.parse(&text).expect("a pointer");
             run(

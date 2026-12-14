@@ -1,6 +1,8 @@
 //! Judges a text as a pointer or as a fragment, in the layers that the contract names: the
 //! grammar of a fragment, then the encoding, then the pointer. The first fault of the lowest layer
-//! that has one is the refusal. Nothing here allocates, and each layer is one pass over the bytes.
+//! that has one is the refusal. Judging allocates nothing, and each layer is one pass over the
+//! bytes.
+//! Making the pointer's text is the one allocation, of the size of the text and no more.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -49,7 +51,17 @@ pub(crate) fn check(kind: Kind, text: &[u8]) -> Result<(), Fault> {
 
 /// The octets of a text that has been judged, as a pointer's text in UTF-8.
 pub(crate) fn text(kind: Kind, text: &[u8]) -> Result<String, Fault> {
-    let octets: Vec<u8> = self::octets(kind, text).map(|(octet, _)| octet).collect();
+    let octets: Vec<u8> = match kind {
+        Kind::Pointer => text.to_vec(),
+        Kind::Fragment => {
+            // Each `%` of a judged fragment stands for one octet in three bytes, so the size is
+            // known before any octet is made, and the vector is allocated once.
+            let escapes = text.iter().filter(|&&byte| byte == b'%').count();
+            let mut octets = Vec::with_capacity(text.len() - 2 * escapes);
+            octets.extend(self::octets(kind, text).map(|(octet, _)| octet));
+            octets
+        }
+    };
     String::from_utf8(octets).map_err(|error| {
         // A text that was judged is UTF-8, so this is not reached. It names the place all the same.
         let at = octets_at(kind, text, error.utf8_error().valid_up_to());

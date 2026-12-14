@@ -197,6 +197,25 @@ fn a_fragment_is_written_with_the_fewest_encodings_and_read_with_any() {
 
 /// A pointer written is a text of the pointer's own UTF-8 octets.
 #[test]
+fn a_pointer_pads_as_a_string_does() {
+    let pointer = read("/ab");
+    assert_eq!(format!("[{pointer:>8}]"), "[     /ab]");
+    assert_eq!(format!("[{pointer:<6}]"), "[/ab   ]");
+    assert_eq!(format!("[{pointer:^7}]"), "[  /ab  ]");
+    assert_eq!(format!("[{pointer:*>6}]"), "[***/ab]");
+    assert_eq!(format!("[{pointer:.2}]"), "[/a]");
+    assert_eq!(format!("[{pointer:6.2}]"), "[/a    ]");
+    assert_eq!(format!("[{pointer:2}]"), "[/ab]");
+    assert_eq!(format!("[{}]", JsonPointer::default()), "[]");
+    assert_eq!(format!("[{:3}]", JsonPointer::default()), "[   ]");
+    // The same as the string that it holds.
+    assert_eq!(
+        format!("{pointer:^9.2}"),
+        format!("{:^9.2}", pointer.as_str())
+    );
+}
+
+#[test]
 fn the_text_is_utf8_and_displays_as_itself() {
     let pointer = read("/\u{e9}/\u{1F600}");
     assert_eq!(pointer.as_str().as_bytes(), b"/\xC3\xA9/\xF0\x9F\x98\x80");

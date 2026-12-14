@@ -12,7 +12,7 @@ use crate::read::is_fragment_character;
 ///
 /// It holds the text, which is one for each pointer, so two pointers are equal where their texts
 /// are, and the empty text is the pointer of no token. The tokens are decoded when they are asked
-/// for. No pointer is made of text that is no pointer, and the type does not change.
+/// for. No pointer is made of text that is no pointer.
 ///
 /// A pointer is made by a read, which holds the text to a length ([`JsonPointerParser`](
 /// crate::JsonPointerParser)), or by [`from_tokens`](Self::from_tokens) and
@@ -187,9 +187,9 @@ impl JsonPointer {
 }
 
 impl fmt::Display for JsonPointer {
-    /// Writes the pointer's text.
+    /// Writes the pointer's text, padded to a width and cut to a precision as a `String` is.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text)
+        f.pad(&self.text)
     }
 }
 

@@ -200,6 +200,61 @@ fn a_case_of_an_option_not_known_fails() {
     assert!(refusal.contains("no whole number"), "{refusal}");
 }
 
+/// A token or a value to write is asked of no option, and a case that states one is a fault of the
+/// suite, which the reader says and does not pass over.
+#[test]
+fn a_case_of_a_token_or_a_value_with_options_fails() {
+    let token = |options: Value| Case {
+        id: "a-case".into(),
+        format: "array-index".into(),
+        options: options.as_object().expect("an object").clone(),
+        asked: Asked::Text("0".into()),
+        answer: Answer::Accepted(
+            json!({ "after_last": false, "array_index": true, "value": 0 }),
+            None,
+        ),
+    };
+    let value = |options: Value| Case {
+        id: "a-case".into(),
+        format: "pointer".into(),
+        options: options.as_object().expect("an object").clone(),
+        asked: Asked::Value(json!(["a"])),
+        answer: Answer::Written("/a".into()),
+    };
+    assert!(judge(&token(json!({}))).is_ok());
+    assert!(judge(&value(json!({}))).is_ok());
+    for options in [
+        json!({ "max_length": 5 }),
+        json!({ "min_length": 0 }),
+        json!({ "x": 1 }),
+    ] {
+        let fault = judge(&token(options.clone())).expect_err("a fault");
+        assert!(fault.contains("no option"), "{fault}");
+        let fault = judge(&value(options)).expect_err("a fault");
+        assert!(fault.contains("no option is asked"), "{fault}");
+    }
+}
+
+/// A member of an answer that the contract does not name is a fault, and not left unread.
+#[test]
+fn an_unknown_member_of_an_answer_fails() {
+    let token = |accepted: Value| Case {
+        id: "a-case".into(),
+        format: "array-index".into(),
+        options: Map::new(),
+        asked: Asked::Text("0".into()),
+        answer: Answer::Accepted(accepted, None),
+    };
+    let known = json!({ "after_last": false, "array_index": true, "value": 0 });
+    assert!(judge(&token(known)).is_ok());
+    let extra = json!({ "after_last": false, "array_index": true, "value": 0, "extra": true });
+    let fault = judge(&token(extra)).expect_err("a fault");
+    assert!(
+        fault.contains("extra") && fault.contains("does not name"),
+        "{fault}"
+    );
+}
+
 /// A stated index that is past the end of its text is a fault of the suite, and not an index
 /// that clamps.
 #[test]
@@ -330,6 +385,10 @@ fn judge(case: &Case) -> Result<Asking, String> {
     }
     let fragment = case.format == "fragment";
     if let Asked::Value(value) = &case.asked {
+        // A value is written, and no option is asked of a write.
+        if !case.options.is_empty() {
+            return Err("is a value to write, which no option is asked of".into());
+        }
         return judge_value(case, value, fragment);
     }
     let made = make(fragment, &case.options)?;
@@ -546,6 +605,17 @@ fn judge_token(case: &Case) -> Result<Asking, String> {
     else {
         return Err("is no question of a token".into());
     };
+    if !case.options.is_empty() {
+        return Err("is a question of a token, which has no option".into());
+    }
+    if let Some(unknown) = accepted
+        .keys()
+        .find(|key| !matches!(key.as_str(), "array_index" | "value" | "after_last"))
+    {
+        return Err(format!(
+            "states the member {unknown}, which the contract does not name"
+        ));
+    }
     let member = |name: &str| accepted.get(name).ok_or(format!("states no {name}"));
     let is_index = member("array_index")?
         .as_bool()
