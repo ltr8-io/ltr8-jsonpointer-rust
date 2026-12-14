@@ -2,7 +2,8 @@
 //! grammar of a fragment, then the encoding, then the pointer. The first fault of the lowest layer
 //! that has one is the refusal. Judging allocates nothing, and each layer is one pass over the
 //! bytes.
-//! Making the pointer's text is the one allocation, of the size of the text and no more.
+//! Making the pointer's text is the one allocation, of the size of the pointer's text
+//! and no more, and none for the empty pointer.
 
 use alloc::string::String;
 use alloc::vec::Vec;

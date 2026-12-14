@@ -195,7 +195,7 @@ fn a_fragment_is_written_with_the_fewest_encodings_and_read_with_any() {
     );
 }
 
-/// A pointer written is a text of the pointer's own UTF-8 octets.
+/// A pointer pads to a width and is cut to a precision, as the `String` that it holds is.
 #[test]
 fn a_pointer_pads_as_a_string_does() {
     let pointer = read("/ab");
@@ -215,6 +215,7 @@ fn a_pointer_pads_as_a_string_does() {
     );
 }
 
+/// A pointer written is a text of the pointer's own UTF-8 octets.
 #[test]
 fn the_text_is_utf8_and_displays_as_itself() {
     let pointer = read("/\u{e9}/\u{1F600}");

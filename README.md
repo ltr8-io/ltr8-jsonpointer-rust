@@ -163,11 +163,11 @@ text past a limit is refused whatever its size and without reading it, and a
 `JsonPointerError::Syntax`, and the two are told apart by the variant. The empty text is a pointer,
 so a `max_length` of 0 admits it and nothing more.
 
-Two options make no parser, and `build` says why in a `BuildError`: a `max_length` above its upper
-bound, which is not allowed, and a `min_length` above the `max_length` set or by default, which
-admits nothing. A setter called
-twice keeps the second. An option is a `usize`, so a number below 0 cannot be given. Two parsers
-are equal when they read the same kind of text and were made of the same options.
+Options make no parser in two cases, and `build` says why in a `BuildError`: a `max_length` above
+its upper bound, which is not allowed, and a `min_length` above the `max_length` set or by default,
+which admits nothing. A setter called twice keeps the second. An option is a `usize`, so a number
+below 0 cannot be given. Two parsers are equal when they read the same kind of text and were made
+of the same options.
 
 ## How much it costs
 
@@ -177,9 +177,9 @@ one run move by a tenth or more with the load.
 
 | What | Text | Time | A byte |
 |---|---|---:|---:|
-| `parse`, 4,096 tokens of one character | 8,192 octets | 9.1 us | 1.1 ns |
-| `parse`, one token | 8,192 octets | 8.8 us | 1.1 ns |
-| `parse`, `~0~1` throughout | 8,190 octets | 8.8 us | 1.1 ns |
+| `parse`, 4,096 tokens of one character | 8,192 octets | 6.1 us | 0.74 ns |
+| `parse`, one token | 8,192 octets | 6.1 us | 0.74 ns |
+| `parse`, `~0~1` throughout | 8,190 octets | 6.0 us | 0.74 ns |
 | `is_valid`, 4,096 tokens | 8,192 octets | 5.5 us | 0.7 ns |
 | `parse_fragment`, 32,768 tokens | 65,536 octets | 216 us | 3.3 ns |
 | `parse_fragment`, one token | 65,536 octets | 163 us | 2.5 ns |
@@ -201,7 +201,7 @@ was refused. A text past a limit costs a comparison on its length, 2.1 ns whatev
 over two million calls on a text of zero bytes that is never touched, with the answer shown after
 the clock stops. A test holds the answer for 1 GiB of them, and a test holds no clock, so the cost
 is measured and not tested. `is_valid` allocates nothing, and `parse` makes one `String` of the
-size of the text, which tests count.
+size of the pointer's text, which tests count. The empty pointer allocates nothing.
 
 ## Requirements
 

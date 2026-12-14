@@ -29,9 +29,9 @@ pub(crate) const FRAGMENT: JsonPointerParser = JsonPointerParser::new(Kind::Frag
 /// | `min_length` | a text of at least this length | any length | 8,192 | 65,536 |
 /// | `max_length` | a text of at most this length | 1,024, or 8,192 for a fragment | 8,192 | 65,536 |
 ///
-/// The empty text is a pointer, so a `max_length` of 0 admits it and nothing more. Two options make
-/// no parser: a `max_length` above its upper bound, which is not allowed, and a `min_length` above
-/// the `max_length` set or by default, which admits nothing.
+/// The empty text is a pointer, so a `max_length` of 0 admits it and nothing more. Options make no
+/// parser in two cases: a `max_length` above its upper bound, which is not allowed, and a
+/// `min_length` above the `max_length` set or by default, which admits nothing.
 ///
 /// A text of a length that an option refuses is refused for that, whatever else is wrong with it,
 /// as a [`JsonPointerError::Constraint`] that names the option and has no index.
@@ -158,8 +158,8 @@ impl JsonPointerParserBuilder {
     ///
     /// # Errors
     ///
-    /// Two options make no parser: a `max_length` above 8,192 for a pointer and 65,536 for a
-    /// fragment, which is not allowed, and a `min_length` above the `max_length` set or by
+    /// Options make no parser in two cases: a `max_length` above 8,192 for a pointer and 65,536
+    /// for a fragment, which is not allowed, and a `min_length` above the `max_length` set or by
     /// default, which admits nothing. The error says which, and names the first it finds.
     pub const fn build(self) -> Result<JsonPointerParser, BuildError> {
         let JsonPointerParser {

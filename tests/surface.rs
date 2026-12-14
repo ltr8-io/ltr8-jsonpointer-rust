@@ -203,3 +203,14 @@ fn the_library_has_no_dependency() {
     );
     assert!(manifest.contains("publish = false") && manifest.contains("version = \"0.0.0\""));
 }
+
+/// The library forbids unsafe code by a line of its own, which `Cargo.toml` alone would not hold:
+/// the lint there is only denied, so that the one test that counts allocations may allow it.
+#[test]
+fn the_library_forbids_unsafe_code_by_its_own_line() {
+    let lib = include_str!("../src/lib.rs");
+    assert!(
+        lib.lines().any(|line| line == "#![forbid(unsafe_code)]"),
+        "src/lib.rs has no line #![forbid(unsafe_code)]"
+    );
+}

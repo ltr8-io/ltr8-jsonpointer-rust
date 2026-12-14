@@ -103,7 +103,8 @@ permanent. The steps are not written yet.
 
 - No runtime dependency, and `serde_json` the only dev-dependency, at 1.0.30, the oldest that is
   tested (`scripts/test-lowest.sh`). `#![no_std]` with `alloc`, and no unsafe code in the
-  library, which `src/lib.rs` forbids. `Cargo.toml` denies it elsewhere, and `tests/allocations.rs`
+  library, which `src/lib.rs` forbids by a line a test requires
+  (`the_library_forbids_unsafe_code_by_its_own_line`). `Cargo.toml` denies it elsewhere, and `tests/allocations.rs`
   alone allows it, for an allocator that counts.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. The public surface is the one place a
@@ -201,7 +202,8 @@ Each is easy to break silently; the test that holds it is named.
 - **The library has no dependency** (`the_library_has_no_dependency`), and needs no standard
   library: CI builds for `thumbv7m-none-eabi`.
 - **`is_valid` allocates nothing, and `parse` allocates once**, a `String` of the size of the
-  text, which is its capacity (`tests/allocations.rs`, a counting allocator).
+  pointer's text, which is its capacity, and none for the empty pointer (`tests/allocations.rs`, a
+  counting allocator).
 - **The UTF-8 of every character and of every leading octet is Table 3-7's**, for a pointer and
   for a fragment, `is_valid` and `parse`, against `str::from_utf8`
   (`every_character_and_leading_octet_is_judged_as_the_host_does`).
