@@ -3,7 +3,7 @@
 # Fetches the hub's conformance suite into the gitignored .references/ directory: the conformance/
 # directory of ltr8-jsonpointer, the repository the ports of this library share, with the tools
 # that plant a wrong answer in a copy of it, and the differences its docs/differences.md lists.
-# tests/hub asks this library every case.
+# tests/hub asks this library every case but those of a lone surrogate, which it skips.
 #
 # It is pinned to a commit by its full SHA, never a branch or a tag: the cases this library is held
 # to change with a deliberate commit here and with nothing else.
@@ -16,7 +16,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-jsonpointer"
-HUB_PIN="cc1af5d07a9ff2ed45b3f4528017d0d502278b7a"
+HUB_PIN="67e13d51c30149cc64115d78ad26a5956bb4286b"
 
 if [ "${1:-}" = "--force" ]; then
   echo "==> --force: removing $REF_DIR"
