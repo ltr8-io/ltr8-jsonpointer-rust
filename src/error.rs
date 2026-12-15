@@ -3,6 +3,8 @@ use core::fmt;
 
 /// Why a text is refused as no pointer and no fragment.
 ///
+/// A minor version may add a reason; a caller that matches every reason keeps a default arm.
+///
 /// A reason and its index name the same place in every port of the project. Here the index counts
 /// bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,6 +27,8 @@ pub enum Reason {
 }
 
 /// The option that the length of a text breaks.
+///
+/// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
