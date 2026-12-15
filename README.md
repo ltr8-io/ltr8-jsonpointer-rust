@@ -85,10 +85,10 @@ the pointer of no token. Its field is private, so no pointer is made of a text t
 A text is anything that gives its bytes, borrowed: a `str`, a `String`, a slice of either, or octets
 that may be no UTF-8, which are refused as `Encoding` where they are not. A range of a larger text
 is read from a slice of it, and nothing is copied. An index counts bytes from the start of what is
-given, and stands before a character. The same UTF-8 gives the same answer as a `str` and as
-octets. A token is a `str`, which holds no lone surrogate, so making a pointer refuses nothing.
-`JsonPointerParser` is `Copy` and `const`, and the enums are `#[non_exhaustive]`, so a `match` has
-an arm for the rest.
+given, and stands before a character. The same UTF-8 gives the same answer as a `str` and as octets.
+A token is a `str`, which holds no lone surrogate, so making a pointer refuses nothing.
+`JsonPointerParser` is `Copy` and `const`. The enums are `#[non_exhaustive]`: a minor version may
+add a reason or a constraint, and a caller that matches every one keeps a default arm.
 
 ## What is read
 
