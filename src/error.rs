@@ -32,10 +32,10 @@ pub enum Reason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
-    /// The text is shorter than `min_length`.
+    /// The text is shorter than `min_length`, in code points.
     MinLength,
-    /// The text is longer than `max_length`, which is 1,024 for a pointer and 8,192 for a fragment
-    /// where it is not set.
+    /// The text is longer than `max_length` in code points, which is 1,024 for a pointer and 8,192
+    /// for a fragment where it is not set.
     MaxLength,
 }
 
@@ -98,8 +98,12 @@ impl fmt::Display for JsonPointerError {
                 }
             },
             Self::Constraint { constraint } => match constraint {
-                Constraint::MinLength => f.write_str("the text is shorter than min_length"),
-                Constraint::MaxLength => f.write_str("the text is longer than max_length"),
+                Constraint::MinLength => {
+                    f.write_str("the text is shorter than min_length, in code points")
+                }
+                Constraint::MaxLength => {
+                    f.write_str("the text is longer than max_length, in code points")
+                }
             },
         }
     }

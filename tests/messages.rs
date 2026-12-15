@@ -73,14 +73,20 @@ fn a_refusal_holds_nothing_of_the_text() {
 fn a_refusal_of_an_option_names_the_option() {
     let longer = JsonPointerParser::builder().max_length(3).build().unwrap();
     let shorter = JsonPointerParser::builder().min_length(5).build().unwrap();
-    let refusal = longer.parse("/\u{e9}\u{e9}").unwrap_err();
-    assert_eq!(refusal.to_string(), "the text is longer than max_length");
+    let refusal = longer.parse("/\u{e9}\u{e9}\u{e9}").unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        "the text is longer than max_length, in code points"
+    );
     assert_eq!(
         format!("{refusal:?}"),
         "Constraint { constraint: MaxLength }"
     );
     let refusal = shorter.parse("/\u{e9}").unwrap_err();
-    assert_eq!(refusal.to_string(), "the text is shorter than min_length");
+    assert_eq!(
+        refusal.to_string(),
+        "the text is shorter than min_length, in code points"
+    );
     assert_eq!(
         format!("{refusal:?}"),
         "Constraint { constraint: MinLength }"
@@ -128,4 +134,59 @@ fn a_build_refusal_says_why_and_a_parser_shows_its_options() {
         "JsonPointerParserBuilder { parser: JsonPointerParser { kind: Fragment, min_length: None, \
          max_length: Some(7) } }"
     );
+}
+
+/// Every refusing path, with a text that holds a recognisable piece: no message, no `Debug` and no
+/// `source` holds any of it, and none names a character of it by its code point.
+#[test]
+fn every_refusing_path_holds_nothing_of_the_text() {
+    use core::error::Error;
+    let pieces = ["SECRET", "s\u{e9}cr\u{20ac}t\u{1F600}"];
+    let mut refusals = Vec::new();
+    for piece in pieces {
+        let bad: [Vec<u8>; 6] = [
+            format!("/{piece}~").into_bytes(),
+            format!("{piece}/").into_bytes(),
+            [format!("/{piece}").as_bytes(), &[0xE2, 0x82]].concat(),
+            [format!("/{piece}").as_bytes(), &[0xFF]].concat(),
+            format!("/{piece}~~").into_bytes(),
+            format!("/{piece}").repeat(2000).into_bytes(),
+        ];
+        for text in &bad {
+            refusals.push(JsonPointer::parse(text).unwrap_err());
+        }
+        let fragments: [Vec<u8>; 7] = [
+            format!("/{piece}#").into_bytes(),
+            format!("/{piece}%").into_bytes(),
+            b"/SECRET%C3%28".to_vec(),
+            b"/SECRET%E2%82".to_vec(),
+            b"/SECRET%FF".to_vec(),
+            b"/SECRET%7E".to_vec(),
+            format!("/{}", "SECRET".repeat(2000)).into_bytes(),
+        ];
+        for text in &fragments {
+            refusals.push(JsonPointer::parse_fragment(text).unwrap_err());
+        }
+        let options = JsonPointerParser::builder()
+            .min_length(100)
+            .max_length(100)
+            .build()
+            .unwrap();
+        refusals.push(options.parse(piece).unwrap_err());
+        refusals.push(options.parse(piece.repeat(100).as_str()).unwrap_err());
+    }
+    assert_eq!(refusals.len(), 30);
+    for refusal in refusals {
+        let shown = [
+            refusal.to_string(),
+            format!("{refusal:?}"),
+            format!("{refusal:#?}"),
+        ];
+        for shown in shown {
+            for part in ["SECRET", "s\u{e9}cr", "\u{20ac}", "\u{1F600}", "U+"] {
+                assert!(!shown.contains(part), "{shown:?} holds {part:?}");
+            }
+        }
+        assert!(refusal.source().is_none());
+    }
 }
