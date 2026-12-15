@@ -123,8 +123,9 @@ nothing of the text, so a `JsonPointerError` is safe to log. A lone surrogate is
 `str` holds none, and octets that encode one are refused as `Encoding`.
 
 The host's own functions answer near and not the same. `str::from_utf8` gives the index of an
-`Encoding` rightly, and the library judges, through ltr8-unicode-units, to the same answer. `u64::from_str`
-reads `+1` and `007` as numbers, which are no array index, so the library reads a token itself.
+`Encoding` rightly, and the library judges, through ltr8-unicode-units, to the same answer.
+`u64::from_str` reads `+1` and `007` as numbers, which are no array index, so the library reads a
+token itself.
 
 ## The limits
 
@@ -196,15 +197,16 @@ one run move by a tenth or more with the load.
 | `parent`, `child` | 8,192 octets | 0.14 us, 0.27 us | |
 
 Each cost is at most linear in the text, whatever its tokens: `tokens` of 8,192 octets takes 0.7 us
-for one token and 18 us for 4,096. A fault is found after
-a pass for the encoding, since the encoding is judged before the start and the escapes. The peak
-memory of each run, with the texts of the run, was 1.7 to 2.1 MB, and 1.7 MB where a text of 1 GiB
-was refused. A text of more than four times a limit in octets costs a comparison on its length,
-3.1 ns whatever its size, timed
-over two million calls on a text of zero bytes that is never touched, with the answer shown after
-the clock stops. A test holds the answer for 1 GiB of them, and a test holds no clock, so the cost
-is measured and not tested. `is_valid` allocates nothing, and `parse` makes one `String` of the
-size of the pointer's text, which tests count. The empty pointer allocates nothing.
+for one token and 18 us for 4,096. A fault is found after a pass for the encoding, since the
+encoding is judged before the start and the escapes. The peak memory of each run, with the texts of
+the run, was 1.7 to 2.1 MB, and 1.7 MB where a text of 1 GiB was refused. A text of more than four
+times a limit in octets costs a comparison on its length, 3.1 ns whatever its size, timed over two
+million calls on a text of zero bytes that is never touched, with the answer shown after the clock
+stops. A text between the limit and four times it in octets is now counted in code points, which
+reads it as far as the count needs, and not judged on its length alone. A test holds the answer for
+1 GiB of them, and a test holds no clock, so the cost is measured and not tested. `is_valid`
+allocates nothing, and `parse` makes one `String` of the size of the pointer's text, which tests
+count. The empty pointer allocates nothing.
 
 ## Requirements
 
