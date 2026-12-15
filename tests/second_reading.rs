@@ -54,10 +54,13 @@ fn second_pointer(octets: &[u8], source: &[usize]) -> Result<Vec<String>, (Reaso
 
 fn second_read(fragment: bool, text: &[u8], min: Option<usize>, max: Option<usize>) -> Expected {
     let max = max.unwrap_or(if fragment { 8192 } else { 1024 });
-    if min.is_some_and(|min| text.len() < min) {
+    // The length is of code points. The host's lossy decoder writes one U+FFFD for each maximal
+    // subpart of octets that are no UTF-8, which is how section 3.9 of Unicode counts them.
+    let points = String::from_utf8_lossy(text).chars().count();
+    if min.is_some_and(|min| points < min) {
         return Expected::TooShort;
     }
-    if text.len() > max {
+    if points > max {
         return Expected::TooLong;
     }
     if !fragment {

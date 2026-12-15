@@ -2,8 +2,8 @@
 
 `ltr8-jsonpointer` is a Rust library that reads and writes JSON Pointers,
 [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901), as text and as URI fragment identifiers. It
-reads a text strictly and refuses it with a reason and a place. It has no dependency, needs no
-standard library, and uses no `unsafe`.
+reads a text strictly and refuses it with a reason and a place. It has one dependency,
+ltr8-unicode-units, needs no standard library but does need `alloc`, and uses no `unsafe`.
 
 A JSON Pointer is a string that names one value of a JSON document: reference tokens each after a
 `/`, in which `~0` stands for `~` and `~1` for `/`. `/foo/0` is the first element of the array that
@@ -123,16 +123,18 @@ nothing of the text, so a `JsonPointerError` is safe to log. A lone surrogate is
 `str` holds none, and octets that encode one are refused as `Encoding`.
 
 The host's own functions answer near and not the same. `str::from_utf8` gives the index of an
-`Encoding` rightly, and the library judges by its own table to the same answer. `u64::from_str`
+`Encoding` rightly, and the library judges, through ltr8-unicode-units, to the same answer. `u64::from_str`
 reads `+1` and `007` as numbers, which are no array index, so the library reads a token itself.
 
 ## The limits
 
-A read refuses a text longer than its `max_length`, which is 1,024 octets of UTF-8 for a pointer
+A read refuses a text longer than its `max_length`, which is 1,024 code points for a pointer
 and 8,192 for a fragment where it is not set, and a parser can raise that to 8,192 and 65,536 at
 most. The limits are the library's and no standard's, since RFC 6901 bounds no pointer and RFC 3986
 no fragment. A text is counted as it is written, so `~0` counts two and in a fragment `%C3%A9`
-counts six. A text longer than the upper bound is for a parser of one's own. Making a pointer of
+counts six. A character is one code point however many octets it has, and each maximal subpart of
+octets that are no UTF-8 is one (section 3.9 of the Unicode Standard); ltr8-unicode-units counts
+them. A text longer than the upper bound is for a parser of one's own. Making a pointer of
 tokens and writing one are not limited.
 
 | Option | Admits | Where it is not set | Upper bound, pointer | Upper bound, fragment |
@@ -177,15 +179,15 @@ one run move by a tenth or more with the load.
 
 | What | Text | Time | A byte |
 |---|---|---:|---:|
-| `parse`, 4,096 tokens of one character | 8,192 octets | 6.1 us | 0.74 ns |
-| `parse`, one token | 8,192 octets | 6.1 us | 0.74 ns |
-| `parse`, `~0~1` throughout | 8,190 octets | 6.0 us | 0.74 ns |
-| `is_valid`, 4,096 tokens | 8,192 octets | 5.5 us | 0.7 ns |
-| `parse_fragment`, 32,768 tokens | 65,536 octets | 216 us | 3.3 ns |
-| `parse_fragment`, one token | 65,536 octets | 163 us | 2.5 ns |
-| `parse_fragment`, `%C3%A9%41` throughout | 65,530 octets | 151 us | 2.3 ns |
-| `is_valid_fragment`, the same | 65,530 octets | 106 us | 1.6 ns |
-| a fault at the first byte, or the last | 8,192 octets | 3.3 to 5.5 us | 0.4 to 0.7 ns |
+| `parse`, 4,096 tokens of one character | 8,192 octets | 2.8 us | 0.34 ns |
+| `parse`, one token | 8,192 octets | 2.8 us | 0.34 ns |
+| `parse`, `~0~1` throughout | 8,190 octets | 2.8 us | 0.34 ns |
+| `is_valid`, 4,096 tokens | 8,192 octets | 2.5 us | 0.3 ns |
+| `parse_fragment`, 32,768 tokens | 65,536 octets | 220 us | 3.4 ns |
+| `parse_fragment`, one token | 65,536 octets | 176 us | 2.7 ns |
+| `parse_fragment`, `%C3%A9%41` throughout | 65,530 octets | 252 us | 3.8 ns |
+| `is_valid_fragment`, the same | 65,530 octets | 193 us | 2.9 ns |
+| a fault at the first byte, or the last | 8,192 octets | 0.18 to 2.5 us | 0.02 to 0.3 ns |
 | `tokens`, one token, all walked | 8,192 octets | 0.7 us | 0.08 ns |
 | `tokens`, 4,096 tokens, all walked | 8,192 octets | 18 us | 2.2 ns |
 | `tokens`, `~0~1` throughout, all walked | 8,190 octets | 39 us | 4.7 ns |
@@ -197,7 +199,8 @@ Each cost is at most linear in the text, whatever its tokens: `tokens` of 8,192 
 for one token and 18 us for 4,096. A fault is found after
 a pass for the encoding, since the encoding is judged before the start and the escapes. The peak
 memory of each run, with the texts of the run, was 1.7 to 2.1 MB, and 1.7 MB where a text of 1 GiB
-was refused. A text past a limit costs a comparison on its length, 2.1 ns whatever its size, timed
+was refused. A text of more than four times a limit in octets costs a comparison on its length,
+3.1 ns whatever its size, timed
 over two million calls on a text of zero bytes that is never touched, with the answer shown after
 the clock stops. A test holds the answer for 1 GiB of them, and a test holds no clock, so the cost
 is measured and not tested. `is_valid` allocates nothing, and `parse` makes one `String` of the
@@ -206,8 +209,9 @@ size of the pointer's text, which tests count. The empty pointer allocates nothi
 ## Requirements
 
 - Rust 1.85 or later, edition 2024.
-- The library needs `alloc` and not the standard library, and builds for `thumbv7m-none-eabi`. It
-  has no dependency.
+- The library needs `alloc` and not the standard library, and builds for `thumbv7m-none-eabi`. Its
+  one dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units), needs
+  `alloc` too, so a `no_std` program that uses this library has a global allocator.
 
 ## Building
 

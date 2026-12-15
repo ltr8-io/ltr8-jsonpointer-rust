@@ -40,7 +40,7 @@ const FAMILIES: [(&str, usize); 19] = [
     ("beyond-ascii", 508),
     ("choice-array-index-bound", 16),
     ("choice-fragment-input", 16),
-    ("choice-length-limit", 171),
+    ("choice-length-limit", 185),
     ("choice-lone-surrogates", 60),
     ("escapes", 156),
     ("first-fault", 176),
@@ -58,7 +58,7 @@ const FAMILIES: [(&str, usize); 19] = [
 ];
 
 /// The formats and the cases of each.
-const FORMATS: [(&str, usize); 3] = [("array-index", 302), ("fragment", 1767), ("pointer", 1820)];
+const FORMATS: [(&str, usize); 3] = [("array-index", 302), ("fragment", 1774), ("pointer", 1827)];
 
 /// A case that holds a lone surrogate marks `lone_surrogates`. A value to write that holds one is
 /// refused for `ENCODING`, which marks that capability too: the port has no token to refuse.
@@ -124,7 +124,7 @@ fn the_port_answers_every_case() {
     assert_eq!(formats, BTreeMap::from(FORMATS));
     assert_eq!(
         (suite.files, suite.cases.len(), ran, skipped),
-        (19, 3889, 3767, 122)
+        (19, 3903, 3781, 122)
     );
     // The README's table of capabilities is held to the cases that mark each, and a declaration
     // that marks no case, or a skip that none marks, is a failure.
@@ -133,7 +133,7 @@ fn the_port_answers_every_case() {
         BTreeMap::from([
             ("ENCODING".to_owned(), 16),
             ("lone_surrogates".to_owned(), 122),
-            ("octets".to_owned(), 508)
+            ("octets".to_owned(), 522)
         ])
     );
     assert_eq!((lone, encoding), (122, 16));
@@ -142,7 +142,7 @@ fn the_port_answers_every_case() {
         "each declaration marks a case of the suite"
     );
     assert_eq!(
-        octets, 508,
+        octets, 522,
         "the cases of octets are run, and none is skipped"
     );
     assert_eq!(

@@ -180,15 +180,26 @@ fn a_parser_and_a_builder_can_be_constants() {
     assert!(!FRAGMENT.is_valid("/"));
 }
 
-/// The library has no dependency, and the one dev-dependency reads the suite.
+/// The library has one dependency, ltr8-unicode-units at 1.0, from crates.io and by no path or
+/// git, and the one dev-dependency reads the suite.
 #[test]
-fn the_library_has_no_dependency() {
+fn the_library_has_one_dependency_and_it_is_ltr8_unicode_units() {
     let manifest = include_str!("../Cargo.toml");
     let tables: Vec<&str> = manifest
         .lines()
         .filter(|line| line.starts_with('['))
         .collect();
-    assert!(!tables.contains(&"[dependencies]"), "{tables:?}");
+    assert!(tables.contains(&"[dependencies]"), "{tables:?}");
+    let dependencies: Vec<&str> = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    assert_eq!(dependencies, ["ltr8-unicode-units = \"1.0\""]);
     assert!(
         !tables
             .iter()

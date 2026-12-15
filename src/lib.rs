@@ -9,7 +9,9 @@
 //!   token.
 //!
 //! The library evaluates no pointer against a document. Section 4's evaluation and section 7's
-//! error handling are an application's. It has no dependency.
+//! error handling are an application's. Its one dependency is ltr8-unicode-units, which counts the
+//! length in code points and judges UTF-8. It is `no_std` and needs `alloc`, which the library and
+//! ltr8-unicode-units both use.
 //!
 //! ```
 //! use ltr8_jsonpointer::JsonPointer;

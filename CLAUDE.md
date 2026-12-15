@@ -101,9 +101,9 @@ permanent. The steps are not written yet.
 
 ## Conventions
 
-- No runtime dependency, and `serde_json` the only dev-dependency, at 1.0.30, the oldest that is
-  tested (`scripts/test-lowest.sh`). `#![no_std]` with `alloc`, and no unsafe code in the
-  library, which `src/lib.rs` forbids by a line a test requires
+- One runtime dependency, ltr8-unicode-units 1.0, and `serde_json` the only dev-dependency, at
+  1.0.30. The oldest of each is tested (`scripts/test-lowest.sh`). `#![no_std]` with `alloc`, and
+  no unsafe code in the library, which `src/lib.rs` forbids by a line a test requires
   (`the_library_forbids_unsafe_code_by_its_own_line`). `Cargo.toml` denies it elsewhere, and
   `tests/allocations.rs` alone allows it, for an allocator that counts.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
@@ -135,18 +135,21 @@ Each is easy to break silently; the test that holds it is named.
   (`a_suite_of_another_version_is_refused_by_name`).
 - **The length is judged first, from the length of the text alone**: a text past a limit, or short
   of one, is refused for that whatever else is wrong (`the_length_is_refused_whatever_else_is_wrong`
-  and the suite's `choice-length-limit`). The judging is given a number and no byte
-  (`the_length_is_judged_from_the_number_alone`, a unit test of `src/parser.rs`), and a text of
-  1 GiB of zeros that no read touches is refused for its length
+  and the suite's `choice-length-limit`). The length is counted in code points by
+  ltr8-unicode-units, which reads nothing of a text that its size settles
+  (`the_length_is_judged_in_code_points`, a unit test of `src/parser.rs`), and a text of 1 GiB of
+  zeros that no read touches is refused for its length
   (`a_text_of_any_size_is_refused_for_its_size_alone`).
-- **The default maximum is 1,024 octets for a pointer and 8,192 for a fragment, and the upper
-  bounds are 8,192 and 65,536**, each read at its size and one more, through every read
-  (`a_pointer_of_1024_octets_is_read_and_one_more_is_refused`,
+- **The default maximum is 1,024 code points for a pointer and 8,192 for a fragment, and the
+  upper bounds are 8,192 and 65,536**, each read at its size and one more, through every read
+  (`a_pointer_of_1024_code_points_is_read_and_one_more_is_refused`,
+  `each_maximal_subpart_of_octets_that_are_no_utf8_counts_one_code_point`,
   `a_fragment_of_8192_octets_is_read_and_one_more_is_refused`,
   `the_upper_bounds_are_read_and_one_more_is_refused`). A range of a larger text is held to its own
   length (`a_range_is_held_to_its_own_length`).
-- **A text is counted as it is written**, `~0` as two and `%C3%A9` as six, and a character as its
-  octets (the same tests, and `a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read`).
+- **A text is counted as it is written**, `~0` as two and `%C3%A9` as six, and a character as one,
+  whatever its octets (the same tests, and
+  `a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read`).
 - **Options that are not allowed or admit nothing make no parser**, with the message that says
   which, and options that admit something do (`options_that_admit_nothing_make_no_parser`,
   `options_that_admit_something_make_a_parser`, `the_bound_and_the_default_are_each_kinds_own`). A
@@ -199,8 +202,9 @@ Each is easy to break silently; the test that holds it is named.
   (`the_types_are_send_sync_unwind_safe_and_debug`), a refusal has no `source`
   (`a_refusal_is_one_error_with_no_source`), and a read gives the library's one error and does not
   wrap it (`a_read_gives_the_pointer_or_the_error_itself`).
-- **The library has no dependency** (`the_library_has_no_dependency`), and needs no standard
-  library: CI builds for `thumbv7m-none-eabi`.
+- **The library has one dependency, ltr8-unicode-units**
+  (`the_library_has_one_dependency_and_it_is_ltr8_unicode_units`), and needs no standard library but
+  `alloc`, which the dependency needs too: CI builds for `thumbv7m-none-eabi`.
 - **`is_valid` allocates nothing, and `parse` allocates once**, a `String` of the size of the
   pointer's text, which is its capacity, and none for the empty pointer (`tests/allocations.rs`, a
   counting allocator).

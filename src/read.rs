@@ -1,12 +1,14 @@
 //! Judges a text as a pointer or as a fragment, in the layers that the contract names: the
 //! grammar of a fragment, then the encoding, then the pointer. The first fault of the lowest layer
 //! that has one is the refusal. Judging allocates nothing, and each layer is one pass over the
-//! bytes.
+//! bytes. ltr8-unicode-units judges the encoding.
 //! Making the pointer's text is the one allocation, of the size of the pointer's text
 //! and no more, and none for the empty pointer.
 
 use alloc::string::String;
 use alloc::vec::Vec;
+
+use ltr8_unicode_units::decode_utf8;
 
 use crate::error::Reason;
 
@@ -33,7 +35,7 @@ pub(crate) fn check(kind: Kind, text: &[u8]) -> Result<(), Fault> {
     if kind == Kind::Fragment {
         grammar(text)?;
     }
-    if let Err(at) = well_formed(octets(kind, text)) {
+    if let Err(at) = well_formed(kind, text) {
         return Err((Reason::Encoding, at));
     }
     let mut octets = octets(kind, text);
@@ -120,36 +122,62 @@ fn digit(byte: u8) -> Option<u8> {
     char::from(byte).to_digit(16).map(|digit| digit as u8)
 }
 
-/// Whether the octets are well-formed UTF-8, by Table 3-7 of the Unicode Standard, and where the
-/// first sequence that is not begins: at its first octet, which is the one that begins no
-/// sequence, or the first of a sequence whose next octet is out of range or missing.
-fn well_formed(mut octets: impl Iterator<Item = (u8, usize)>) -> Result<(), usize> {
-    while let Some((first, at)) = octets.next() {
-        // The octets that follow the first, and the range of the one that follows it at once.
-        let (follow, low, high) = match first {
-            0x00..=0x7F => continue,
-            0xC2..=0xDF => (1, 0x80, 0xBF),
-            0xE0 => (2, 0xA0, 0xBF),
-            0xE1..=0xEC | 0xEE | 0xEF => (2, 0x80, 0xBF),
-            0xED => (2, 0x80, 0x9F),
-            0xF0 => (3, 0x90, 0xBF),
-            0xF1..=0xF3 => (3, 0x80, 0xBF),
-            0xF4 => (3, 0x80, 0x8F),
-            _ => return Err(at),
-        };
-        for number in 0..follow {
-            let (low, high) = if number == 0 {
-                (low, high)
-            } else {
-                (0x80, 0xBF)
+/// Whether the octets that the text stands for are well-formed UTF-8, and where the first sequence
+/// that is not begins, as a byte of the text: ltr8-unicode-units judges it.
+///
+/// A pointer's text is the octets, and is judged whole. A fragment's octets are written where they
+/// are, some as `%` and two digits, and are in no slice, so each character's octets, at most four,
+/// are gathered into a window on the stack and judged there. Nothing is allocated.
+fn well_formed(kind: Kind, text: &[u8]) -> Result<(), usize> {
+    if kind == Kind::Pointer {
+        return decode_utf8(text)
+            .map(|_| ())
+            .map_err(|refused| refused.index());
+    }
+    let mut at = 0;
+    while let Some((octet, width)) = octet_at(text, at) {
+        if octet.is_ascii() {
+            at += width;
+            continue;
+        }
+        let mut window = [0; 4];
+        let mut size = 0;
+        let mut after = at;
+        while size < window.len() {
+            let Some((octet, width)) = octet_at(text, after) else {
+                break;
             };
-            if !octets
-                .next()
-                .is_some_and(|(octet, _)| (low..=high).contains(&octet))
-            {
-                return Err(at);
-            }
+            window[size] = octet;
+            size += 1;
+            after += width;
+        }
+        // The first character of the window is judged. What follows it may be anything, and is read
+        // again from where it begins.
+        let first = match decode_utf8(&window[..size]) {
+            Ok(_) => size,
+            Err(refused) if refused.index() > 0 => refused.index(),
+            Err(_) => return Err(at),
+        };
+        let length = decode_utf8(&window[..first])
+            .ok()
+            .and_then(|string| string.chars().next())
+            .map_or(1, char::len_utf8);
+        for _ in 0..length {
+            at += octet_at(text, at).map_or(1, |(_, width)| width);
         }
     }
     Ok(())
+}
+
+/// The octet that a fragment's text stands for at the byte `at`, and how many bytes write it: 1, or
+/// 3 for a `%` and two digits. The text has passed `grammar`. None at its end.
+fn octet_at(text: &[u8], at: usize) -> Option<(u8, usize)> {
+    let byte = *text.get(at)?;
+    if byte == b'%' {
+        let high = digit(*text.get(at + 1)?)?;
+        let low = digit(*text.get(at + 2)?)?;
+        Some(((high << 4) | low, 3))
+    } else {
+        Some((byte, 1))
+    }
 }

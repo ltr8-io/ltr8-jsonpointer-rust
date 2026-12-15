@@ -1,15 +1,17 @@
+use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
+
 use crate::error::{BuildError, Constraint, JsonPointerError};
 use crate::pointer::JsonPointer;
 use crate::read::{self, Kind};
 
-/// 1,024 octets of UTF-8, the longest pointer's text that a read admits where no option says
+/// 1,024 code points, the longest pointer's text that a read admits where no option says
 /// otherwise.
 const POINTER_MAX: usize = 1024;
-/// 8,192 octets, the same for a fragment.
+/// 8,192 code points, the same for a fragment.
 const FRAGMENT_MAX: usize = 8192;
-/// 8,192 octets, the most that any option of a pointer's parser may be.
+/// 8,192 code points, the most that any option of a pointer's parser may be.
 const POINTER_BOUND: usize = 8 * POINTER_MAX;
-/// 65,536 octets, the same for a fragment's.
+/// 65,536 code points, the same for a fragment's.
 const FRAGMENT_BOUND: usize = 8 * FRAGMENT_MAX;
 
 /// The parser that [`JsonPointer::parse`] and the others of that type read with.
@@ -20,8 +22,11 @@ pub(crate) const FRAGMENT: JsonPointerParser = JsonPointerParser::new(Kind::Frag
 /// A reader of a pointer's text, or of a URI fragment identifier, whose options limit the length
 /// of the text.
 ///
-/// The length is the octets of the text's UTF-8, as the text is written, so `~0` counts two and in
-/// a fragment `%C3%A9` counts six. It is judged before any byte is read. The options are the
+/// The length is the code points of the text, as the text is written, so `~0` counts two and in a
+/// fragment `%C3%A9` counts six. A character is one however many octets it has, and each maximal
+/// subpart of octets that are no UTF-8 is one (section 3.9 of the Unicode Standard). It is judged
+/// before the text's form is, by ltr8-unicode-units, which reads nothing of a text that its size
+/// settles and no more of another than the answer needs. The options are the
 /// library's and no standard's, since RFC 6901 bounds no pointer and RFC 3986 no fragment:
 ///
 /// | Option | Admits | Where it is not set | Upper bound, pointer | Upper bound, fragment |
@@ -43,7 +48,7 @@ pub(crate) const FRAGMENT: JsonPointerParser = JsonPointerParser::new(Kind::Frag
 /// ```
 /// use ltr8_jsonpointer::JsonPointerParser;
 ///
-/// // A pointer of 4,096 octets at most, past the default of 1,024.
+/// // A pointer of 4,096 code points at most, past the default of 1,024.
 /// let parser = JsonPointerParser::builder().max_length(4096).build()?;
 /// assert!(parser.is_valid("/a/b"));
 /// # Ok::<(), ltr8_jsonpointer::BuildError>(())
@@ -116,24 +121,28 @@ impl JsonPointerParser {
         self.check(text.as_ref()).is_ok()
     }
 
-    /// Judges the length and then the text. The length is judged first, from the number alone.
+    /// Judges the length and then the text. The length is judged first.
     fn check(&self, text: &[u8]) -> Result<(), JsonPointerError> {
-        if let Some(constraint) = self.violation(text.len()) {
+        if let Some(constraint) = self.violation(text) {
             return Err(JsonPointerError::Constraint { constraint });
         }
         read::check(self.kind, text).map_err(syntax)
     }
 
-    /// The option that a length breaks, `min_length` first. It is given the length and no byte of
-    /// the text, so a text of any size costs the same.
-    fn violation(&self, length: usize) -> Option<Constraint> {
+    /// The option that the text's length in code points breaks, `min_length` first.
+    /// ltr8-unicode-units counts no more of it than the answer needs: nothing where its size in
+    /// octets settles it.
+    fn violation(&self, text: &[u8]) -> Option<Constraint> {
         let max = self.max_length.unwrap_or(match self.kind {
             Kind::Pointer => POINTER_MAX,
             Kind::Fragment => FRAGMENT_MAX,
         });
-        if self.min_length.is_some_and(|min| length < min) {
+        if self
+            .min_length
+            .is_some_and(|min| is_shorter_than_code_points_bytes(text, min))
+        {
             Some(Constraint::MinLength)
-        } else if length > max {
+        } else if is_longer_than_code_points_bytes(text, max) {
             Some(Constraint::MaxLength)
         } else {
             None
@@ -142,15 +151,15 @@ impl JsonPointerParser {
 }
 
 impl JsonPointerParserBuilder {
-    /// Admits a text of at least this many octets of UTF-8.
-    pub const fn min_length(mut self, octets: usize) -> Self {
-        self.parser.min_length = Some(octets);
+    /// Admits a text of at least this many code points.
+    pub const fn min_length(mut self, code_points: usize) -> Self {
+        self.parser.min_length = Some(code_points);
         self
     }
 
-    /// Admits a text of at most this many octets of UTF-8.
-    pub const fn max_length(mut self, octets: usize) -> Self {
-        self.parser.max_length = Some(octets);
+    /// Admits a text of at most this many code points.
+    pub const fn max_length(mut self, code_points: usize) -> Self {
+        self.parser.max_length = Some(code_points);
         self
     }
 
@@ -201,29 +210,39 @@ fn syntax((reason, index): read::Fault) -> JsonPointerError {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use super::*;
 
-    /// The length is judged from a number alone: `violation` is given no byte, so no option can
-    /// depend on what the text holds, and a length that no memory holds is judged at once.
+    /// The length is judged in code points, by the text: a character of any width is one, and each
+    /// maximal subpart of octets that are no UTF-8 is one.
     #[test]
-    fn the_length_is_judged_from_the_number_alone() {
+    fn the_length_is_judged_in_code_points() {
         let pointer = JsonPointerParser::builder().min_length(3).max_length(10);
         let pointer = pointer.build().unwrap();
         let fragment = JsonPointerParser::fragment_builder().build().unwrap();
-        let table = [
-            (pointer, 2, Some(Constraint::MinLength)),
-            (pointer, 3, None),
-            (pointer, 10, None),
-            (pointer, 11, Some(Constraint::MaxLength)),
-            (pointer, usize::MAX, Some(Constraint::MaxLength)),
-            (POINTER, 1024, None),
-            (POINTER, 1025, Some(Constraint::MaxLength)),
-            (fragment, 8192, None),
-            (fragment, 8193, Some(Constraint::MaxLength)),
-            (fragment, usize::MAX, Some(Constraint::MaxLength)),
+        let wide = |character: &str, count: usize| character.repeat(count).into_bytes();
+        let table: [(JsonPointerParser, Vec<u8>, Option<Constraint>); 12] = [
+            (pointer, b"ab".to_vec(), Some(Constraint::MinLength)),
+            (pointer, wide("\u{1F600}", 2), Some(Constraint::MinLength)),
+            (pointer, b"abc".to_vec(), None),
+            (pointer, wide("\u{1F600}", 3), None),
+            (pointer, wide("\u{1F600}", 10), None),
+            (pointer, wide("\u{1F600}", 11), Some(Constraint::MaxLength)),
+            (pointer, [0xE2, 0x82].repeat(10), None),
+            (
+                pointer,
+                [0xE2, 0x82].repeat(11),
+                Some(Constraint::MaxLength),
+            ),
+            (pointer, vec![0x80; 11], Some(Constraint::MaxLength)),
+            (POINTER, wide("\u{20AC}", 1024), None),
+            (POINTER, wide("\u{20AC}", 1025), Some(Constraint::MaxLength)),
+            (fragment, vec![b'a'; 8193], Some(Constraint::MaxLength)),
         ];
-        for (parser, length, expected) in table {
-            assert_eq!(parser.violation(length), expected, "{length}");
+        for (parser, text, expected) in table {
+            assert_eq!(parser.violation(&text), expected, "{} octets", text.len());
         }
     }
 }

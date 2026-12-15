@@ -1,4 +1,4 @@
-//! The limits at their sizes: 1,024 octets of UTF-8 for a pointer and 8,192 for a fragment, each
+//! The limits at their sizes: 1,024 code points for a pointer and 8,192 for a fragment, each
 //! and one more, by default and at the upper bounds of 8,192 and 65,536. The suite holds these
 //! texts too, and a text of any size here.
 
@@ -61,25 +61,79 @@ fn at_the_default(fragment: bool, text: &str, one_more: &str) {
     assert!(!valid(fragment, one_more.as_bytes()));
 }
 
+/// The default limit is in code points, so a character of any width counts one, and each maximal
+/// subpart of octets that are no UTF-8 counts one. Each width is read at the limit and one under,
+/// and refused one over.
 #[test]
-fn a_pointer_of_1024_octets_is_read_and_one_more_is_refused() {
+fn a_pointer_of_1024_code_points_is_read_and_one_more_is_refused() {
     let a = |n| format!("/{}", "a".repeat(n));
     assert_eq!(a(1023).len(), 1024);
     at_the_default(false, &a(1023), &a(1024));
-    // A character is its octets: 341 of three after the slash are 1,024.
-    let euro = |n| format!("/{}", "\u{20ac}".repeat(n));
-    at_the_default(false, &euro(341), &euro(342));
-    // Two of two, and one of one, make 1,024: the lengths of the text as it is written.
-    let accents = format!("/{}a", "\u{e9}".repeat(511));
-    assert_eq!(accents.len(), 1024);
-    at_the_default(false, &accents, &format!("{accents}a"));
+    for (name, character, octets) in [
+        ("one octet", "a", 1),
+        ("two octets", "\u{e9}", 2),
+        ("three octets", "\u{20ac}", 3),
+        ("four octets", "\u{1F600}", 4),
+    ] {
+        assert_eq!(character.len(), octets, "{name}");
+        let text = |n| format!("/{}", character.repeat(n));
+        at_the_default(false, &text(1023), &text(1024));
+        // One under the limit is read too.
+        assert!(JsonPointer::parse(&text(1022)).is_ok(), "{name}");
+    }
+    // The octets of a pointer of 1,024 characters of four are 4,093: more than the limit, and read.
+    assert_eq!(format!("/{}", "\u{1F600}".repeat(1023)).len(), 4093);
+    // An escape is two code points, and the text is counted as it is written.
     let escapes = format!("/{}", "~0".repeat(511));
-    assert_eq!(escapes.len(), 1023);
+    assert_eq!(escapes.chars().count(), 1023);
     at_the_default(false, &format!("{escapes}a"), &format!("{escapes}ab"));
-    // Four octets a character, and a character beyond the Basic Multilingual Plane.
-    let faces = format!("/{}", "\u{1F600}".repeat(255));
-    assert_eq!(faces.len(), 1021);
+    // Characters of four octets, then plain ones, to 1,024 code points.
+    let faces = format!("/{}", "\u{1F600}".repeat(1020));
     at_the_default(false, &format!("{faces}abc"), &format!("{faces}abcd"));
+}
+
+/// Octets that are no UTF-8 are counted as the text that a decoder writing one U+FFFD for each
+/// maximal subpart makes. Such a text is refused for its length when it is long, and for its
+/// encoding when it is not.
+#[test]
+fn each_maximal_subpart_of_octets_that_are_no_utf8_counts_one_code_point() {
+    for (name, subpart) in [
+        ("a sequence of two cut short", &[0xE2u8, 0x82][..]),
+        ("a sequence of three cut short", &[0xF0, 0x9F, 0x98]),
+        ("a continuation octet alone", &[0x80]),
+        ("an octet that begins nothing", &[0xFF]),
+        (
+            "a lead that its follower is out of range for",
+            &[0xE0, 0x80],
+        ),
+    ] {
+        // `E0 80` is two subparts, `E0` and `80`, and the others are one.
+        let each = if name.starts_with("a lead") { 2 } else { 1 };
+        let make = |count: usize| {
+            let mut octets = vec![b'/'];
+            octets.extend(subpart.repeat(count));
+            octets
+        };
+        let at_most = 1023 / each;
+        let refused = JsonPointer::parse(&make(at_most)).unwrap_err();
+        assert!(
+            matches!(refused, JsonPointerError::Syntax { .. }),
+            "{name}: {refused:?}"
+        );
+        let over = JsonPointer::parse(&make(1024 / each + 1)).unwrap_err();
+        assert_eq!(constraint(&over), Constraint::MaxLength, "{name}");
+    }
+    // `ED A0 80` is three subparts: the slash and three are four.
+    let parser = JsonPointerParser::builder().max_length(3).build().unwrap();
+    assert_eq!(
+        constraint(&parser.parse(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err()),
+        Constraint::MaxLength
+    );
+    let parser = JsonPointerParser::builder().max_length(4).build().unwrap();
+    assert!(matches!(
+        parser.parse(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err(),
+        JsonPointerError::Syntax { .. }
+    ));
 }
 
 #[test]
@@ -123,7 +177,7 @@ fn the_upper_bounds_are_read_and_one_more_is_refused() {
     }
 }
 
-/// A `min_length` admits a text of that length and refuses one of fewer octets, in each.
+/// A `min_length` admits a text of that length and refuses one of fewer code points, in each.
 #[test]
 fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
     for fragment in [false, true] {
@@ -147,12 +201,12 @@ fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
             );
             assert!(!parser.is_valid(short));
         }
-        // A character counts its octets, the slash and an `a` and a character of two are four, and
-        // of the fragment the same written as `%C3%A9`, which are six.
+        // A character counts one: the slash and four of any width are five, and of the fragment
+        // `%C3%A9` is six.
         let (short, enough) = if fragment {
             ("/%C3", "/%C3%A9")
         } else {
-            ("/\u{e9}a", "/\u{e9}\u{e9}")
+            ("/\u{1F600}\u{e9}\u{20ac}", "/\u{1F600}\u{e9}\u{20ac}a")
         };
         assert_eq!(
             constraint(&parser.parse(short).unwrap_err()),
@@ -168,11 +222,11 @@ fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
     }
 }
 
-/// A length is judged before any byte is read, so a text of the wrong length is refused for it
+/// A length is judged before the text's form is, so a text of the wrong length is refused for it
 /// whatever else is wrong, and `min_length` is judged before `max_length`.
 #[test]
 fn the_length_is_refused_whatever_else_is_wrong() {
-    let long_and_wrong = [0xFFu8; 1025];
+    let long_and_wrong = [0xFFu8; 1025]; // 1,025 subparts.
     assert_eq!(
         constraint(&JsonPointer::parse(&long_and_wrong).unwrap_err()),
         Constraint::MaxLength
