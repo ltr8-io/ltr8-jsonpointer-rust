@@ -234,9 +234,10 @@ the script pins.
 
 ## Issues and contributions
 
-Every port of the project answers the same questions, and the same version number means the same
-answers in each, but for the
-[differences the hub lists](https://github.com/ltr8-io/ltr8-jsonpointer/blob/main/docs/differences.md).
+Every port of the project answers the same questions. The ports agree on `MAJOR.MINOR`, and the
+patch is each port's own, so every port at `1.0.x` gives the answers of the suite at `1.0`, but for
+the [differences the hub
+lists](https://github.com/ltr8-io/ltr8-jsonpointer/blob/main/docs/differences.md).
 
 A problem with this library, or with the project, is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-jsonpointer/issues), whichever port it concerns. Pull
