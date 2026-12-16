@@ -96,14 +96,14 @@ impl JsonPointer {
     }
 
     /// Reads a pointer's text, which is empty or each token after a `/`, and holds it to the
-    /// default maximum length of 1,024 octets of UTF-8.
+    /// default maximum length of 1,024 code points.
     ///
     /// A text is anything that gives its bytes, as [`JsonPointerParser::parse`](
     /// crate::JsonPointerParser::parse) says, which is the read with options.
     ///
     /// # Errors
     ///
-    /// The text is longer than 1,024 octets, or it is no pointer: a lone surrogate cannot be in a
+    /// The text is longer than 1,024 code points, or it is no pointer: a lone surrogate cannot be in a
     /// `str`, but octets that are no UTF-8 are refused.
     pub fn parse<T: AsRef<[u8]> + ?Sized>(text: &T) -> Result<Self, JsonPointerParserError> {
         POINTER.parse(text)
@@ -111,7 +111,7 @@ impl JsonPointer {
 
     /// Reads a URI fragment identifier, without its `#`: RFC 3986's `fragment`, whose octets it
     /// stands for are a pointer's text. The text is held to the default maximum length of 8,192
-    /// octets. Any octet may be percent-encoded.
+    /// code points. Any octet may be percent-encoded.
     ///
     /// ```
     /// use ltr8_jsonpointer::JsonPointer;
@@ -123,7 +123,7 @@ impl JsonPointer {
     ///
     /// # Errors
     ///
-    /// The text is longer than 8,192 octets, or it is no fragment of a pointer.
+    /// The text is longer than 8,192 code points, or it is no fragment of a pointer.
     pub fn parse_fragment<T: AsRef<[u8]> + ?Sized>(
         text: &T,
     ) -> Result<Self, JsonPointerParserError> {

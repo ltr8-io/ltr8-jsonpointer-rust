@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(JsonPointerParserError::Syntax { reason: Reason::Escape, index: 2, .. })
     ));
 
-    // A parser with a limit: a pointer of 16 octets at most, in a `static` if the program likes.
+    // A parser with a limit: 16 code points at most, in a `static` if the program likes.
     static SHORT: JsonPointerParser = match JsonPointerParser::builder().max_length(16).build() {
         Ok(parser) => parser,
         Err(_) => panic!("no such parser"),
@@ -147,7 +147,7 @@ tokens and writing one are not limited.
 use ltr8_jsonpointer::{Constraint, JsonPointerParser, JsonPointerParserError};
 
 fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
-    // A pointer of 4,096 octets at most, past the default of 1,024.
+    // A pointer of 4,096 code points at most, past the default of 1,024.
     let parser = JsonPointerParser::builder().max_length(4096).build()?;
     assert!(parser.is_valid(&format!("/{}", "a".repeat(2000))));
     // A text past the limit is refused for its length, not as malformed, whatever else is wrong.
@@ -160,8 +160,8 @@ fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
 }
 ```
 
-The length is judged first, `min_length` before `max_length`, from the size of the text alone, so a
-text past a limit is refused whatever its size and without reading it, and a
+The length is judged first, `min_length` before `max_length`, by ltr8-unicode-units, which reads
+nothing of a text that its size in octets settles and no more of another than the answer needs. A
 `JsonPointerParserError::Constraint` names the option and has no index, and its `bound` is the
 figure the length was held to, in code points (`Some` of `min_length` or `max_length`), and nothing
 of the text. `JsonPointerParserError` is the base of the two kinds; a later version may add a kind,
