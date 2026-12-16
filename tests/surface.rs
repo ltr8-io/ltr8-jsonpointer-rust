@@ -12,8 +12,8 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::str::FromStr;
 
 use ltr8_jsonpointer::{
-    BuildError, Constraint, JsonPointer, JsonPointerError, JsonPointerParser,
-    JsonPointerParserBuilder, Reason,
+    BuildError, Constraint, JsonPointer, JsonPointerParser, JsonPointerParserBuilder,
+    JsonPointerParserError, Reason,
 };
 
 fn everywhere<T: Send + Sync + Unpin + UnwindSafe + RefUnwindSafe + Debug>() {}
@@ -23,7 +23,7 @@ fn the_types_are_send_sync_unwind_safe_and_debug() {
     everywhere::<JsonPointer>();
     everywhere::<JsonPointerParser>();
     everywhere::<JsonPointerParserBuilder>();
-    everywhere::<JsonPointerError>();
+    everywhere::<JsonPointerParserError>();
     everywhere::<BuildError>();
     everywhere::<Reason>();
     everywhere::<Constraint>();
@@ -36,13 +36,13 @@ fn copy_eq_hash<T: Copy + Eq + Hash>() {}
 fn every_public_type_but_the_pointer_is_copy_eq_and_hash() {
     copy_eq_hash::<JsonPointerParser>();
     copy_eq_hash::<JsonPointerParserBuilder>();
-    copy_eq_hash::<JsonPointerError>();
+    copy_eq_hash::<JsonPointerParserError>();
     copy_eq_hash::<BuildError>();
     copy_eq_hash::<Reason>();
     copy_eq_hash::<Constraint>();
 }
 
-fn value<T: Clone + Eq + Hash + Default + Display + FromStr<Err = JsonPointerError>>() {}
+fn value<T: Clone + Eq + Hash + Default + Display + FromStr<Err = JsonPointerParserError>>() {}
 
 /// A pointer is a value of its own: it is cloned, compared, hashed, written and read as a string,
 /// and its default is the pointer of no token. It is a type of its own and no alias of a string.
@@ -58,10 +58,10 @@ fn a_pointer_is_a_value_of_a_type_of_its_own() {
 #[test]
 fn a_read_gives_the_pointer_or_the_error_itself() {
     let parser = JsonPointerParser::builder().build().unwrap();
-    let _: Result<JsonPointer, JsonPointerError> = JsonPointer::parse("");
-    let _: Result<JsonPointer, JsonPointerError> = JsonPointer::parse_fragment("");
-    let _: Result<JsonPointer, JsonPointerError> = parser.parse(b"");
-    let _: Result<JsonPointer, JsonPointerError> = "".parse::<JsonPointer>();
+    let _: Result<JsonPointer, JsonPointerParserError> = JsonPointer::parse("");
+    let _: Result<JsonPointer, JsonPointerParserError> = JsonPointer::parse_fragment("");
+    let _: Result<JsonPointer, JsonPointerParserError> = parser.parse(b"");
+    let _: Result<JsonPointer, JsonPointerParserError> = "".parse::<JsonPointer>();
     let _: Result<JsonPointerParser, BuildError> = JsonPointerParser::builder().build();
     let _: Result<JsonPointerParser, BuildError> = JsonPointerParser::fragment_builder().build();
     // The reads take text of every kind that gives its bytes, borrowed.
@@ -103,7 +103,7 @@ fn a_refusal_is_one_error_with_no_source() {
 }
 
 /// The enums may gain a member, so that a `match` has an arm for the rest, and a refusal's
-/// variants cannot be made by a program: a `compile_fail` doctest on `JsonPointerError` holds
+/// variants cannot be made by a program: a `compile_fail` doctest on `JsonPointerParserError` holds
 /// that.
 #[test]
 fn the_errors_and_their_enums_may_gain_a_member() {
@@ -119,8 +119,10 @@ fn the_errors_and_their_enums_may_gain_a_member() {
         _ => "another",
     };
     assert_eq!(constraint(Constraint::MinLength), "known");
-    let error = |error: JsonPointerError| match error {
-        JsonPointerError::Syntax { .. } | JsonPointerError::Constraint { .. } => "known",
+    let error = |error: JsonPointerParserError| match error {
+        JsonPointerParserError::Syntax { .. } | JsonPointerParserError::Constraint { .. } => {
+            "known"
+        }
         _ => "another",
     };
     assert_eq!(error(JsonPointer::parse("a").unwrap_err()), "known");
@@ -129,14 +131,15 @@ fn the_errors_and_their_enums_may_gain_a_member() {
 /// The members of each variant of a refusal, exactly: a read says nothing of the text but these.
 #[test]
 fn a_refusal_has_the_members_it_is_stated_to_have() {
-    let JsonPointerError::Syntax { reason, index, .. } =
+    let JsonPointerParserError::Syntax { reason, index, .. } =
         JsonPointer::parse("/\u{e9}~").unwrap_err()
     else {
         panic!("a refusal of the syntax");
     };
     assert_eq!((reason, index), (Reason::Escape, 3));
     let parser = JsonPointerParser::builder().max_length(1).build().unwrap();
-    let JsonPointerError::Constraint { constraint, .. } = parser.parse("/ab").unwrap_err() else {
+    let JsonPointerParserError::Constraint { constraint, .. } = parser.parse("/ab").unwrap_err()
+    else {
         panic!("a refusal of an option");
     };
     assert_eq!(constraint, Constraint::MaxLength);

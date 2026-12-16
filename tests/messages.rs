@@ -2,7 +2,7 @@
 //! reading, but it holds nothing of the text, and a test that compared less would let a refused
 //! byte into it.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerParser};
+use ltr8_jsonpointer::{JsonPointer, JsonPointerParser, JsonPointerParserError};
 
 /// Each refusal of the syntax, by the text refused: its message, and its `Debug`. The text starts
 /// with a character beyond ASCII where the grammar admits one, so that no index is 0 by chance and
@@ -68,6 +68,30 @@ fn a_refusal_holds_nothing_of_the_text() {
     assert!(!format!("{refusal:?}").contains("SECRET"));
 }
 
+/// A refusal of a length carries the figure the length was held to, the default where `max_length`
+/// is not set.
+#[test]
+fn a_refusal_of_a_length_carries_its_bound() {
+    let figure = |error: JsonPointerParserError| match error {
+        JsonPointerParserError::Constraint { bound, .. } => bound,
+        other => panic!("{other:?} is no constraint"),
+    };
+    let default = JsonPointerParser::builder().build().unwrap();
+    assert_eq!(
+        figure(
+            default
+                .parse(&format!("/{}", "a".repeat(1100)))
+                .unwrap_err()
+        ),
+        Some(1024)
+    );
+    let fragment = JsonPointerParser::fragment_builder().build().unwrap();
+    assert_eq!(
+        figure(fragment.parse(&"a".repeat(9000)).unwrap_err()),
+        Some(8192)
+    );
+}
+
 /// A refusal of an option says which, and holds no text and no number.
 #[test]
 fn a_refusal_of_an_option_names_the_option() {
@@ -80,7 +104,7 @@ fn a_refusal_of_an_option_names_the_option() {
     );
     assert_eq!(
         format!("{refusal:?}"),
-        "Constraint { constraint: MaxLength }"
+        "Constraint { constraint: MaxLength, bound: Some(3) }"
     );
     let refusal = shorter.parse("/\u{e9}").unwrap_err();
     assert_eq!(
@@ -89,7 +113,7 @@ fn a_refusal_of_an_option_names_the_option() {
     );
     assert_eq!(
         format!("{refusal:?}"),
-        "Constraint { constraint: MinLength }"
+        "Constraint { constraint: MinLength, bound: Some(5) }"
     );
 }
 

@@ -4,7 +4,7 @@
 //!   [`JsonPointer::parse_fragment`], made of tokens by [`JsonPointer::from_tokens`], and written
 //!   by [`JsonPointer::as_str`] and [`JsonPointer::to_fragment`].
 //! - [`JsonPointerParser`] reads one of the two kinds of text under a limit of length.
-//! - [`JsonPointerError`] says why a text is refused, and where.
+//! - [`JsonPointerParserError`] says why a text is refused, and where.
 //! - [`is_array_index`], [`array_index`] and [`is_after_last`] answer what section 4 says of a
 //!   token.
 //!
@@ -19,7 +19,7 @@
 //! let pointer = JsonPointer::parse("/foo/0")?;
 //! assert_eq!(pointer.tokens().collect::<Vec<_>>(), ["foo", "0"]);
 //! assert_eq!(pointer.to_fragment(), "/foo/0");
-//! # Ok::<(), ltr8_jsonpointer::JsonPointerError>(())
+//! # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
 //! ```
 
 #![no_std]
@@ -33,7 +33,7 @@ mod pointer;
 mod read;
 mod token;
 
-pub use error::{BuildError, Constraint, JsonPointerError, Reason};
+pub use error::{BuildError, Constraint, JsonPointerParserError, Reason};
 pub use parser::{JsonPointerParser, JsonPointerParserBuilder};
 pub use pointer::JsonPointer;
 pub use token::{array_index, is_after_last, is_array_index};

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerError, JsonPointerParser, Reason, array_index,
+    Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError, Reason, array_index,
     is_after_last, is_array_index,
 };
 use serde_json::{Map, Value, json};
@@ -690,10 +690,10 @@ fn ask<T: AsRef<[u8]> + ?Sized>(parser: &JsonPointerParser, text: &T) -> Said {
     said_of(parser.parse(text))
 }
 
-fn said_of(answer: Result<JsonPointer, JsonPointerError>) -> Said {
+fn said_of(answer: Result<JsonPointer, JsonPointerParserError>) -> Said {
     match answer {
         Ok(pointer) => Said::Accepted(pointer.tokens().map(|t| t.into_owned()).collect()),
-        Err(JsonPointerError::Syntax { reason, index, .. }) => Said::Reason(
+        Err(JsonPointerParserError::Syntax { reason, index, .. }) => Said::Reason(
             match reason {
                 Reason::Character => "CHARACTER",
                 Reason::Percent => "PERCENT",
@@ -704,7 +704,7 @@ fn said_of(answer: Result<JsonPointer, JsonPointerError>) -> Said {
             },
             index,
         ),
-        Err(JsonPointerError::Constraint { constraint, .. }) => {
+        Err(JsonPointerParserError::Constraint { constraint, .. }) => {
             Said::Constraint(match constraint {
                 Constraint::MinLength => "min_length",
                 Constraint::MaxLength => "max_length",

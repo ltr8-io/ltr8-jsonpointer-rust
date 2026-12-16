@@ -10,7 +10,7 @@
 mod random;
 
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerError, JsonPointerParser, Reason, array_index,
+    Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError, Reason, array_index,
     is_after_last, is_array_index,
 };
 use random::Random;
@@ -109,15 +109,17 @@ fn second_read(fragment: bool, text: &[u8], min: Option<usize>, max: Option<usiz
 }
 
 /// What the library says, in the same terms.
-fn said(answer: Result<JsonPointer, JsonPointerError>) -> Expected {
+fn said(answer: Result<JsonPointer, JsonPointerParserError>) -> Expected {
     match answer {
         Ok(pointer) => Expected::Tokens(pointer.tokens().map(|t| t.into_owned()).collect()),
-        Err(JsonPointerError::Syntax { reason, index, .. }) => Expected::Refused(reason, index),
-        Err(JsonPointerError::Constraint {
+        Err(JsonPointerParserError::Syntax { reason, index, .. }) => {
+            Expected::Refused(reason, index)
+        }
+        Err(JsonPointerParserError::Constraint {
             constraint: Constraint::MinLength,
             ..
         }) => Expected::TooShort,
-        Err(JsonPointerError::Constraint {
+        Err(JsonPointerParserError::Constraint {
             constraint: Constraint::MaxLength,
             ..
         }) => Expected::TooLong,

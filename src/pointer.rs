@@ -3,7 +3,7 @@ use alloc::string::String;
 use core::fmt;
 use core::str::FromStr;
 
-use crate::error::JsonPointerError;
+use crate::error::JsonPointerParserError;
 use crate::parser::{FRAGMENT, POINTER};
 use crate::read::is_fragment_character;
 
@@ -65,7 +65,7 @@ impl JsonPointer {
     /// let pointer = JsonPointer::parse("/a~1b/m~0n")?;
     /// let tokens: Vec<_> = pointer.tokens().collect();
     /// assert_eq!(tokens, ["a/b", "m~n"]);
-    /// # Ok::<(), ltr8_jsonpointer::JsonPointerError>(())
+    /// # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
     /// ```
     pub fn tokens(&self) -> impl Iterator<Item = Cow<'_, str>> {
         let mut rest = self.text.as_str();
@@ -105,7 +105,7 @@ impl JsonPointer {
     ///
     /// The text is longer than 1,024 octets, or it is no pointer: a lone surrogate cannot be in a
     /// `str`, but octets that are no UTF-8 are refused.
-    pub fn parse<T: AsRef<[u8]> + ?Sized>(text: &T) -> Result<Self, JsonPointerError> {
+    pub fn parse<T: AsRef<[u8]> + ?Sized>(text: &T) -> Result<Self, JsonPointerParserError> {
         POINTER.parse(text)
     }
 
@@ -118,13 +118,15 @@ impl JsonPointer {
     ///
     /// let pointer = JsonPointer::parse_fragment("/c%25d/e%5Ef")?;
     /// assert_eq!(pointer.as_str(), "/c%d/e^f");
-    /// # Ok::<(), ltr8_jsonpointer::JsonPointerError>(())
+    /// # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
     /// ```
     ///
     /// # Errors
     ///
     /// The text is longer than 8,192 octets, or it is no fragment of a pointer.
-    pub fn parse_fragment<T: AsRef<[u8]> + ?Sized>(text: &T) -> Result<Self, JsonPointerError> {
+    pub fn parse_fragment<T: AsRef<[u8]> + ?Sized>(
+        text: &T,
+    ) -> Result<Self, JsonPointerParserError> {
         FRAGMENT.parse(text)
     }
 
@@ -194,7 +196,7 @@ impl fmt::Display for JsonPointer {
 }
 
 impl FromStr for JsonPointer {
-    type Err = JsonPointerError;
+    type Err = JsonPointerParserError;
 
     /// The same read as [`JsonPointer::parse`].
     fn from_str(text: &str) -> Result<Self, Self::Err> {

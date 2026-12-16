@@ -20,7 +20,7 @@ Nothing is released yet.
 
 ```rust
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerError, JsonPointerParser, Reason, array_index,
+    Constraint, JsonPointer, JsonPointerParserError, JsonPointerParser, Reason, array_index,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A text refused says why, and where in bytes.
     assert!(matches!(
         JsonPointer::parse("/a~2"),
-        Err(JsonPointerError::Syntax { reason: Reason::Escape, index: 2, .. })
+        Err(JsonPointerParserError::Syntax { reason: Reason::Escape, index: 2, .. })
     ));
 
     // A parser with a limit: a pointer of 16 octets at most, in a `static` if the program likes.
@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(SHORT.is_valid("/a/b"));
     assert!(matches!(
         SHORT.parse("/a/b/c/d/e/f/g/h/i"),
-        Err(JsonPointerError::Constraint { constraint: Constraint::MaxLength, .. })
+        Err(JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, .. })
     ));
     Ok(())
 }
@@ -65,7 +65,7 @@ the pointer of no token. Its field is private, so no pointer is made of a text t
 | Name | What it does |
 |---|---|
 | `JsonPointer` | A pointer. `Clone`, `Eq`, `Hash`, `Default` (the pointer of no token), `Display`, `FromStr` |
-| `JsonPointer::parse(text)` | Reads a pointer's text, or refuses it with a `JsonPointerError` |
+| `JsonPointer::parse(text)` | Reads a pointer's text, or refuses it with a `JsonPointerParserError` |
 | `JsonPointer::parse_fragment(text)` | Reads a URI fragment identifier, without its `#` |
 | `JsonPointer::is_valid(text)`, `is_valid_fragment(text)` | Whether the read succeeds, and makes no pointer |
 | `JsonPointer::from_tokens(tokens)` | A pointer of tokens, which refuses nothing |
@@ -77,7 +77,7 @@ the pointer of no token. Its field is private, so no pointer is made of a text t
 | `JsonPointerParser::builder()`, `fragment_builder()` | Begin a parser of a pointer's text or of a fragment: `min_length(n)`, `max_length(n)`, then `build()` |
 | `JsonPointerParser::parse(text)`, `is_valid(text)` | The two reads, under the options |
 | `is_array_index(token)`, `array_index(token)`, `is_after_last(token)` | What section 4 says of a token |
-| `JsonPointerError` | `Syntax { reason, index }` or `Constraint { constraint }` |
+| `JsonPointerParserError` | `Syntax { reason, index }` or `Constraint { constraint, bound }` |
 | `Reason` | `Character`, `Percent`, `Encoding`, `Start`, `Escape` |
 | `Constraint` | `MinLength`, `MaxLength` |
 | `BuildError` | Options that make no parser, with a message that says why |
@@ -119,7 +119,7 @@ length is judged before them.
 
 The reason and the index name the same place in every port of the project, and here the index
 counts bytes, where another port's may count another unit. The message is this port's own and holds
-nothing of the text, so a `JsonPointerError` is safe to log. A lone surrogate is no text: Rust's
+nothing of the text, so a `JsonPointerParserError` is safe to log. A lone surrogate is no text: Rust's
 `str` holds none, and octets that encode one are refused as `Encoding`.
 
 The host's own functions answer near and not the same. `str::from_utf8` gives the index of an
@@ -144,7 +144,7 @@ tokens and writing one are not limited.
 | `min_length` | a text of at least this length | any length | 8,192 | 65,536 |
 
 ```rust
-use ltr8_jsonpointer::{Constraint, JsonPointerError, JsonPointerParser};
+use ltr8_jsonpointer::{Constraint, JsonPointerParserError, JsonPointerParser};
 
 fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
     // A pointer of 4,096 octets at most, past the default of 1,024.
@@ -154,7 +154,7 @@ fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
     let refusal = parser.parse(&"~".repeat(5000)).unwrap_err();
     assert!(matches!(
         refusal,
-        JsonPointerError::Constraint { constraint: Constraint::MaxLength, .. }
+        JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, .. }
     ));
     Ok(())
 }
@@ -162,8 +162,8 @@ fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
 
 The length is judged first, `min_length` before `max_length`, from the size of the text alone, so a
 text past a limit is refused whatever its size and without reading it, and a
-`JsonPointerError::Constraint` names the option and has no index. A malformed text is a
-`JsonPointerError::Syntax`, and the two are told apart by the variant. The empty text is a pointer,
+`JsonPointerParserError::Constraint` names the option and has no index, and its `bound` is the figure the length was held to, in code points (`Some` of `min_length` or `max_length`), and nothing of the text. `JsonPointerParserError` is the base of the two kinds; a later version may add a kind, so a `match` on it keeps an arm for the rest. A malformed text is a
+`JsonPointerParserError::Syntax`, and the two are told apart by the variant. The empty text is a pointer,
 so a `max_length` of 0 admits it and nothing more.
 
 Options make no parser in two cases, and `build` says why in a `BuildError`: a `max_length` above

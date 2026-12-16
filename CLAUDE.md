@@ -189,8 +189,8 @@ Each is easy to break silently; the test that holds it is named.
   compared whole (`a_refusal_of_the_syntax_says_what_and_where_and_nothing_of_the_text`,
   `a_refusal_holds_nothing_of_the_text`, `a_refusal_of_an_option_names_the_option`,
   `a_build_refusal_says_why_and_a_parser_shows_its_options`).
-- **`Reason`, `Constraint` and `JsonPointerError` are `#[non_exhaustive]`**, and so are the two
-  variants of `JsonPointerError`, which a `compile_fail` doctest on the type holds: a program cannot
+- **`Reason`, `Constraint` and `JsonPointerParserError` are `#[non_exhaustive]`**, and so are the two
+  variants of `JsonPointerParserError`, which a `compile_fail` doctest on the type holds: a program cannot
   make one. `BuildError`'s field and `JsonPointer`'s are private, held by a `compile_fail` doctest
   each (`the_errors_and_their_enums_may_gain_a_member`).
 - **Every setter, `build` and the builders are `const`**, so a `static` holds a parser that uses

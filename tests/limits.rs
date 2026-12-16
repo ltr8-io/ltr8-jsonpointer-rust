@@ -2,11 +2,11 @@
 //! and one more, by default and at the upper bounds of 8,192 and 65,536. The suite holds these
 //! texts too, and a text of any size here.
 
-use ltr8_jsonpointer::{Constraint, JsonPointer, JsonPointerError, JsonPointerParser};
+use ltr8_jsonpointer::{Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError};
 
-fn constraint(error: &JsonPointerError) -> Constraint {
+fn constraint(error: &JsonPointerParserError) -> Constraint {
     match error {
-        JsonPointerError::Constraint { constraint, .. } => *constraint,
+        JsonPointerParserError::Constraint { constraint, .. } => *constraint,
         other => panic!("{other:?} is no refusal of an option"),
     }
 }
@@ -14,7 +14,7 @@ fn constraint(error: &JsonPointerError) -> Constraint {
 fn read<T: AsRef<[u8]> + ?Sized>(
     fragment: bool,
     text: &T,
-) -> Result<JsonPointer, JsonPointerError> {
+) -> Result<JsonPointer, JsonPointerParserError> {
     if fragment {
         JsonPointer::parse_fragment(text)
     } else {
@@ -23,7 +23,7 @@ fn read<T: AsRef<[u8]> + ?Sized>(
 }
 
 /// Every read of the kind that has the default limit, answered for a text.
-fn plain(fragment: bool, text: &[u8]) -> Vec<Result<JsonPointer, JsonPointerError>> {
+fn plain(fragment: bool, text: &[u8]) -> Vec<Result<JsonPointer, JsonPointerParserError>> {
     let mut larger = b"~/#".to_vec();
     larger.extend(text);
     larger.extend(b"%~");
@@ -117,7 +117,7 @@ fn each_maximal_subpart_of_octets_that_are_no_utf8_counts_one_code_point() {
         let at_most = 1023 / each;
         let refused = JsonPointer::parse(&make(at_most)).unwrap_err();
         assert!(
-            matches!(refused, JsonPointerError::Syntax { .. }),
+            matches!(refused, JsonPointerParserError::Syntax { .. }),
             "{name}: {refused:?}"
         );
         let over = JsonPointer::parse(&make(1024 / each + 1)).unwrap_err();
@@ -132,7 +132,7 @@ fn each_maximal_subpart_of_octets_that_are_no_utf8_counts_one_code_point() {
     let parser = JsonPointerParser::builder().max_length(4).build().unwrap();
     assert!(matches!(
         parser.parse(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err(),
-        JsonPointerError::Syntax { .. }
+        JsonPointerParserError::Syntax { .. }
     ));
 }
 
@@ -253,7 +253,7 @@ fn the_length_is_refused_whatever_else_is_wrong() {
     );
     assert!(matches!(
         parser.parse("%").unwrap_err(),
-        JsonPointerError::Syntax { .. }
+        JsonPointerParserError::Syntax { .. }
     ));
 }
 
