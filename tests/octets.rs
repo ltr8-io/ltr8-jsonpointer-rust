@@ -3,7 +3,7 @@
 //! range of a larger one, as a pointer, as a fragment that encodes them and as a fragment that
 //! holds them raw.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerError, JsonPointerParser, Reason};
+use ltr8_jsonpointer::{JsonPointer, JsonPointerParser, JsonPointerParserError, Reason};
 
 /// A sequence of octets and the place of the first that is not well-formed, which is where its
 /// first sequence that is not begins. `None` is well-formed.
@@ -71,7 +71,7 @@ fn percent(octets: &[u8]) -> Vec<u8> {
 fn read<T: AsRef<[u8]> + ?Sized>(
     fragment: bool,
     text: &T,
-) -> Result<JsonPointer, JsonPointerError> {
+) -> Result<JsonPointer, JsonPointerParserError> {
     if fragment {
         JsonPointer::parse_fragment(text)
     } else {
@@ -84,7 +84,7 @@ fn read<T: AsRef<[u8]> + ?Sized>(
 fn every_entry_point(
     fragment: bool,
     text: &[u8],
-) -> Vec<(&'static str, Result<JsonPointer, JsonPointerError>)> {
+) -> Vec<(&'static str, Result<JsonPointer, JsonPointerParserError>)> {
     let parser = |bound: Option<usize>| {
         let builder = if fragment {
             JsonPointerParser::fragment_builder()
@@ -130,7 +130,7 @@ fn octets_that_are_no_utf8_are_refused_by_every_entry_point_as_a_pointer() {
             text.extend(octets);
             for (entry, answer) in every_entry_point(false, &text) {
                 match (fault, answer) {
-                    (Some(at), Err(JsonPointerError::Syntax { reason, index, .. })) => {
+                    (Some(at), Err(JsonPointerParserError::Syntax { reason, index, .. })) => {
                         assert_eq!(
                             (reason, index),
                             (Reason::Encoding, before.len() + at),
@@ -167,7 +167,7 @@ fn the_encoding_is_judged_before_the_start_and_the_escape() {
             text.extend(octets);
             text.push(b'~');
             match JsonPointer::parse(&text) {
-                Err(JsonPointerError::Syntax { reason, index, .. }) => {
+                Err(JsonPointerParserError::Syntax { reason, index, .. }) => {
                     assert_eq!(
                         (reason, index),
                         (Reason::Encoding, before.len() + at),
@@ -189,7 +189,7 @@ fn octets_that_are_no_utf8_are_refused_in_a_fragment_where_they_are_encoded() {
             for (entry, answer) in every_entry_point(true, &text) {
                 match (fault, answer) {
                     // The index is the `%` that writes the first octet of the sequence.
-                    (Some(at), Err(JsonPointerError::Syntax { reason, index, .. })) => {
+                    (Some(at), Err(JsonPointerParserError::Syntax { reason, index, .. })) => {
                         assert_eq!(
                             (reason, index),
                             (Reason::Encoding, before.len() + 3 * at),
@@ -220,7 +220,7 @@ fn octets_beyond_ascii_are_raw_characters_the_fragment_refuses() {
             text.extend(octets);
             for (entry, answer) in every_entry_point(true, &text) {
                 match answer {
-                    Err(JsonPointerError::Syntax { reason, index, .. }) => {
+                    Err(JsonPointerParserError::Syntax { reason, index, .. }) => {
                         assert_eq!(
                             (reason, index),
                             (Reason::Character, before.len() + first),

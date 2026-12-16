@@ -5,6 +5,11 @@ every port; its patch is this port's own.
 
 ## Unreleased
 
+- Changed: the enum of a refusal is `JsonPointerParserError`, the base of a parse's two kinds,
+  `Syntax` and `Constraint`, and was `JsonPointerError` (Refs ltr8-io/ltr8-jsonpointer#42). It stays
+  `#[non_exhaustive]`.
+- Added: `Constraint` carries `bound: Option<usize>`, the figure a text's length was held to, in
+  code points. A refusal still holds nothing of the text.
 - Changed: the length limits count code points, and not octets, the figures as they were: 1,024 for
   a pointer and 8,192 for a fragment, raised to 8,192 and 65,536 at most. A character is one
   however many octets it has, and each maximal subpart of octets that are no UTF-8 is one. A text

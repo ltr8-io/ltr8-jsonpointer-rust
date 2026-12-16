@@ -2,7 +2,7 @@
 //! character, and every leading octet with every second octet. Both reads are asked, `is_valid`
 //! and `parse`, since each judges the octets and a fault in one is not saved by the other.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerError, Reason};
+use ltr8_jsonpointer::{JsonPointer, JsonPointerParserError, Reason};
 
 /// A fragment of a slash and the octets, each encoded.
 fn encoded(octets: &[u8]) -> String {
@@ -56,8 +56,9 @@ fn same_as_the_host(octets: &[u8]) {
         }
         Err(error) => {
             let at = error.valid_up_to();
-            let refused = |answer: Result<JsonPointer, JsonPointerError>, index| match answer {
-                Err(JsonPointerError::Syntax {
+            let refused = |answer: Result<JsonPointer, JsonPointerParserError>, index| match answer
+            {
+                Err(JsonPointerParserError::Syntax {
                     reason,
                     index: found,
                     ..

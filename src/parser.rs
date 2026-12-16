@@ -1,6 +1,6 @@
 use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
 
-use crate::error::{BuildError, Constraint, JsonPointerError};
+use crate::error::{BuildError, Constraint, JsonPointerParserError};
 use crate::pointer::JsonPointer;
 use crate::read::{self, Kind};
 
@@ -39,7 +39,7 @@ pub(crate) const FRAGMENT: JsonPointerParser = JsonPointerParser::new(Kind::Frag
 /// `min_length` above the `max_length` set or by default, which admits nothing.
 ///
 /// A text of a length that an option refuses is refused for that, whatever else is wrong with it,
-/// as a [`JsonPointerError::Constraint`] that names the option and has no index.
+/// as a [`JsonPointerParserError::Constraint`] that names the option and has no index.
 ///
 /// Two parsers are equal when they read the same kind of text and were made of the same options. A
 /// `max_length` that is given as the default makes a parser that admits what one with none admits,
@@ -106,7 +106,7 @@ impl JsonPointerParser {
     pub fn parse<T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &T,
-    ) -> Result<JsonPointer, JsonPointerError> {
+    ) -> Result<JsonPointer, JsonPointerParserError> {
         let text = text.as_ref();
         self.check(text)?;
         read::text(self.kind, text)
@@ -122,21 +122,33 @@ impl JsonPointerParser {
     }
 
     /// Judges the length and then the text. The length is judged first.
-    fn check(&self, text: &[u8]) -> Result<(), JsonPointerError> {
+    fn check(&self, text: &[u8]) -> Result<(), JsonPointerParserError> {
         if let Some(constraint) = self.violation(text) {
-            return Err(JsonPointerError::Constraint { constraint });
+            let bound = match constraint {
+                Constraint::MinLength => self.min_length,
+                _ => Some(self.max()),
+            };
+            return Err(JsonPointerParserError::Constraint { constraint, bound });
         }
         read::check(self.kind, text).map_err(syntax)
+    }
+
+    /// The most code points a text may hold: `max_length`, or the default of the kind.
+    const fn max(&self) -> usize {
+        match self.max_length {
+            Some(max) => max,
+            None => match self.kind {
+                Kind::Pointer => POINTER_MAX,
+                Kind::Fragment => FRAGMENT_MAX,
+            },
+        }
     }
 
     /// The option that the text's length in code points breaks, `min_length` first.
     /// ltr8-unicode-units counts no more of it than the answer needs: nothing where its size in
     /// octets settles it.
     fn violation(&self, text: &[u8]) -> Option<Constraint> {
-        let max = self.max_length.unwrap_or(match self.kind {
-            Kind::Pointer => POINTER_MAX,
-            Kind::Fragment => FRAGMENT_MAX,
-        });
+        let max = self.max();
         if self
             .min_length
             .is_some_and(|min| is_shorter_than_code_points_bytes(text, min))
@@ -204,8 +216,8 @@ impl JsonPointerParserBuilder {
     }
 }
 
-fn syntax((reason, index): read::Fault) -> JsonPointerError {
-    JsonPointerError::Syntax { reason, index }
+fn syntax((reason, index): read::Fault) -> JsonPointerParserError {
+    JsonPointerParserError::Syntax { reason, index }
 }
 
 #[cfg(test)]

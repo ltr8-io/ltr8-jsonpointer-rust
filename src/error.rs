@@ -47,17 +47,17 @@ pub enum Constraint {
 /// cannot make one:
 ///
 /// ```compile_fail,E0639
-/// use ltr8_jsonpointer::{JsonPointerError, Reason};
-/// let _ = JsonPointerError::Syntax { reason: Reason::Start, index: 0 };
+/// use ltr8_jsonpointer::{JsonPointerParserError, Reason};
+/// let _ = JsonPointerParserError::Syntax { reason: Reason::Start, index: 0 };
 /// ```
 ///
 /// ```compile_fail,E0639
-/// use ltr8_jsonpointer::{Constraint, JsonPointerError};
-/// let _ = JsonPointerError::Constraint { constraint: Constraint::MaxLength };
+/// use ltr8_jsonpointer::{Constraint, JsonPointerParserError};
+/// let _ = JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, bound: None };
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum JsonPointerError {
+pub enum JsonPointerParserError {
     /// The text is no pointer, or no fragment.
     #[non_exhaustive]
     Syntax {
@@ -71,10 +71,13 @@ pub enum JsonPointerError {
     Constraint {
         /// The option that is broken.
         constraint: Constraint,
+        /// The figure the text's length was held to, in code points: `min_length` or
+        /// `max_length`. It is the option's figure, and nothing of the text.
+        bound: Option<usize>,
     },
 }
 
-impl fmt::Display for JsonPointerError {
+impl fmt::Display for JsonPointerParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Syntax { reason, index } => match reason {
@@ -97,7 +100,7 @@ impl fmt::Display for JsonPointerError {
                     write!(f, "a tilde that is not followed by 0 or 1, at byte {index}")
                 }
             },
-            Self::Constraint { constraint } => match constraint {
+            Self::Constraint { constraint, .. } => match constraint {
                 Constraint::MinLength => {
                     f.write_str("the text is shorter than min_length, in code points")
                 }
@@ -109,7 +112,7 @@ impl fmt::Display for JsonPointerError {
     }
 }
 
-impl Error for JsonPointerError {}
+impl Error for JsonPointerParserError {}
 
 /// Options that make no parser. Its message says why.
 ///
