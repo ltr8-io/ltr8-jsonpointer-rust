@@ -270,4 +270,5 @@ was written from the hub's documents and its conformance suite, and from RFC 690
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-jsonpointer-rust/blob/main/LICENSE).
+Apache License 2.0; see
+[LICENSE](https://github.com/ltr8-io/ltr8-jsonpointer-rust/blob/main/LICENSE).

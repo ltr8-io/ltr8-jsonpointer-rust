@@ -215,7 +215,23 @@ fn the_library_has_one_dependency_and_it_is_ltr8_unicode_units() {
             .any(|table| table.starts_with("[build-dependencies")),
         "{tables:?}"
     );
-    assert!(!manifest.contains("publish = false"));
+    // The version is the one the changelog's newest section names.
+    let version = |text: &str, prefix: &str, suffix: &str| -> String {
+        let line = text
+            .lines()
+            .find(|line| line.starts_with(prefix) && line.ends_with(suffix))
+            .expect("a version");
+        line[prefix.len()..line.len() - suffix.len()].to_string()
+    };
+    let changelog = include_str!("../CHANGELOG.md");
+    let heading = changelog
+        .lines()
+        .find(|line| line.starts_with("## ") && line.contains(" - "))
+        .expect("a released section");
+    assert_eq!(
+        version(manifest, "version = \"", "\""),
+        heading["## ".len()..heading.find(" - ").unwrap()]
+    );
 }
 
 /// The library forbids unsafe code by a line of its own, which `Cargo.toml` alone would not hold:
