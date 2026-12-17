@@ -215,7 +215,7 @@ fn the_library_has_one_dependency_and_it_is_ltr8_unicode_units() {
             .any(|table| table.starts_with("[build-dependencies")),
         "{tables:?}"
     );
-    assert!(manifest.contains("publish = false") && manifest.contains("version = \"0.0.0\""));
+    assert!(!manifest.contains("publish = false"));
 }
 
 /// The library forbids unsafe code by a line of its own, which `Cargo.toml` alone would not hold:
