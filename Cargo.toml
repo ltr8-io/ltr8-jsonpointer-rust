@@ -1,8 +1,6 @@
 [package]
 name = "ltr8-jsonpointer"
-# No version is agreed, and nothing is published. The owner sets both.
-version = "0.0.0"
-publish = false
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.85"
 description = "JSON Pointer (RFC 6901) for Rust: read and write a JSON Pointer or its URI fragment"
