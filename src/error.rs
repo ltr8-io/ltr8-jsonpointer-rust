@@ -118,11 +118,13 @@ impl fmt::Display for JsonPointerParserError {
             } => match constraint {
                 Constraint::MinLength => write!(
                     f,
-                    "the text is {count} code points, shorter than min_length, {bound}"
+                    "the text is {count} {}, shorter than min_length, {bound}",
+                    code_points(*count)
                 ),
                 Constraint::MaxLength => write!(
                     f,
-                    "the text is {count} code points, longer than max_length, {bound}"
+                    "the text is {count} {}, longer than max_length, {bound}",
+                    code_points(*count)
                 ),
             },
         }
@@ -130,6 +132,15 @@ impl fmt::Display for JsonPointerParserError {
 }
 
 impl Error for JsonPointerParserError {}
+
+/// The unit of a count, in the singular for one.
+fn code_points(count: u64) -> &'static str {
+    if count == 1 {
+        "code point"
+    } else {
+        "code points"
+    }
+}
 
 /// Options that make no format. Its message says why.
 ///

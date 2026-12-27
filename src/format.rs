@@ -401,29 +401,31 @@ impl JsonPointerFormat {
 
     /// The length in code points of the text a write of a pointer of this text appends.
     fn spelled(&self, text: &str) -> u64 {
-        let length = match self.form {
-            Form::Text => text.chars().count(),
-            Form::Fragment => text.bytes().map(fragment_width).sum(),
-        };
-        u64::try_from(length).unwrap_or(u64::MAX)
+        // Summed in `u64`, since a fragment's text is up to three times its octets, which a
+        // `usize` of 32 bits cannot always hold.
+        match self.form {
+            Form::Text => u64::try_from(text.chars().count()).unwrap_or(u64::MAX),
+            Form::Fragment => text.bytes().fold(0u64, |length, octet| {
+                length.saturating_add(fragment_width(octet))
+            }),
+        }
     }
 
     /// The length in code points of the text a write of these tokens appends.
     fn spelled_tokens<P: AsRef<str>>(&self, tokens: &[P]) -> u64 {
         let mut length: u64 = 0;
         for token in tokens {
-            let mut width: usize = 1;
+            length = length.saturating_add(1);
             for c in token.as_ref().chars() {
-                width += match (c, self.form) {
+                length = length.saturating_add(match (c, self.form) {
                     ('~' | '/', _) => 2,
                     (_, Form::Text) => 1,
                     (c, Form::Fragment) => {
                         let mut octets = [0; 4];
                         c.encode_utf8(&mut octets).bytes().map(fragment_width).sum()
                     }
-                };
+                });
             }
-            length = length.saturating_add(u64::try_from(width).unwrap_or(u64::MAX));
         }
         length
     }
@@ -521,7 +523,7 @@ fn judged_str(text: &[u8]) -> Result<&str, Fault> {
 
 /// How many characters of a fragment write this octet of a pointer's text: 1 where the grammar of a
 /// fragment admits it as itself, 3 where it is `%` and two digits.
-fn fragment_width(octet: u8) -> usize {
+fn fragment_width(octet: u8) -> u64 {
     if is_fragment_character(octet) { 1 } else { 3 }
 }
 

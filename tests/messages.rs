@@ -111,6 +111,11 @@ fn a_refusal_of_an_option_names_the_option() {
         format!("{refusal:?}"),
         "Length { constraint: MinLength, count: 2, bound: 5 }"
     );
+    // One is in the singular.
+    assert_eq!(
+        shorter.read("/").unwrap_err().to_string(),
+        "the text is 1 code point, shorter than min_length, 5"
+    );
 }
 
 /// Options that make no format say why, whole, and a format shows its options.
