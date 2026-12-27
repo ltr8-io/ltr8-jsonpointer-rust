@@ -308,11 +308,12 @@ def answers(loaded, tools):
 
 
 def layout(out: Path, tools):
-    """Faults of the suite as a whole: an id twice, a byte beyond ASCII, a case more than the pin's
+    """Faults of the suite as a whole: an id twice, a byte beyond ASCII, cases more than the pin's
     counts, and a limit in the README, which the port has no refusal for."""
     files = sorted(out.glob("*.json"))
     notes = []
     one, two, three = files[0], files[1], files[2]
+    cases = [c for _, d in load(out) for c in d["cases"]]
     lines = one.read_text(encoding="ascii").split("\n")
     first = json.loads(lines[1].rstrip(","))
     second = json.loads(lines[2].rstrip(","))
@@ -323,13 +324,24 @@ def layout(out: Path, tools):
     raw = two.read_bytes()
     two.write_bytes(raw.replace(b'"about": "', b'"about": "\xc3\xa9', 1))
     notes.append(f"{two.name}\tneither printable ASCII nor a line feed")
-    # A case that passes, more than the pin holds: the counts alone fail it.
+    # Two cases that pass, more than the pin holds: octets refused for a length, whose capabilities
+    # the README is made to count, and options below 0. The counts alone fail them.
     data = json.loads(three.read_text(encoding="ascii"))
-    extra = dict(next(c for c in data["cases"] if runs(c)))
-    extra["id"] = extra["id"] + ".planted"
-    data["cases"].append(extra)
+    extra = [
+        next(c for c in cases if runs(c) and "octets" in c and "count" in c.get("refused", {})),
+        next(c for c in cases if any(v < 0 for v in c.get("options", {}).values())),
+    ]
+    for at, case in enumerate(extra):
+        data["cases"].append(dict(case, id=f"{data['family']}.planted.{at}"))
     three.write_text(tools.dump_family(data["family"], data["about"], data["cases"]), "ascii")
-    notes += ["the families", "the formats", "files, cases, run and skipped"]
+    notes += [
+        "the families",
+        "the formats",
+        "files, cases, run and skipped",
+        "the capabilities",
+        "the cases of octets are run, and none is skipped",
+        "the cases of an option below 0 are run, as refusals of the options",
+    ]
     readme = out / "README.md"
     text = readme.read_text(encoding="utf-8")
     none = "No refusal of this library is a limit.\n"
@@ -338,7 +350,13 @@ def layout(out: Path, tools):
         "| Refusal | Reads | What it holds | Bound |\n|---|---|---|---|\n"
         "| `ESCAPE` | `pointer` | a token | 1 |\n"
     )
-    readme.write_text(text.replace(none, row), encoding="utf-8")
+    text = text.replace(none, row)
+    for capability in ["octets", "count"]:
+        cells = f"| `{capability}` | "
+        at = text.index(cells) + len(cells)
+        figure = text[at:].split(" ", 1)[0]
+        text = text[:at] + str(int(figure) + 1) + text[at + len(figure):]
+    readme.write_text(text, encoding="utf-8")
     notes.append("README.md\tthe limits")
     return notes
 

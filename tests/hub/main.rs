@@ -873,6 +873,15 @@ fn each_read_that_disagrees_fails_the_case() {
     let mut wrong = observed(&case);
     text_of(&mut wrong).from_str = Some(Said::Accepted(vec!["a".into()]));
     assert!(compare(&case, &wrong).is_err(), "from_str");
+    // The case's format of no option is the plain one of its form.
+    let Observed::Text(_, answers) = observed(&case) else {
+        panic!("no text was read");
+    };
+    let wrong = Observed::Text(JsonPointerFormat::FRAGMENT, answers);
+    assert!(
+        compare(&case, &wrong).is_err(),
+        "the case's format is another"
+    );
     for (what, plant) in [
         (
             "the format built with no option is another",
@@ -986,7 +995,10 @@ fn each_question_of_a_pointer_read_fails_a_wrong_answer_in_place_of_the_ports() 
         "a parent of the pointer of no token",
     );
     fails(
-        &|value| value.structure.text = "/".into(),
+        &|value| {
+            value.structure.text = "/".into();
+            value.shown = "/".into();
+        },
         "a text of the pointer of no token",
     );
     // A spelling out of bounds is refused for the length its `written` breaks, and the format
@@ -1253,6 +1265,11 @@ fn an_unknown_member_of_an_answer_fails() {
         fault.contains("extra") && fault.contains("does not name"),
         "{fault}"
     );
+    // A value beside a token that is said to be no index is a fault of the case, whatever the
+    // port answers.
+    let valued = json!({ "after_last": false, "array_index": false, "value": 1 });
+    let fault = judge(&token_case("01", valued)).expect_err("a fault");
+    assert!(fault.contains("a value of what is no index"), "{fault}");
 }
 
 /// A count stands beside a refusal for a length and beside no other, and a value is refused at no
@@ -1544,6 +1561,7 @@ fn a_wrong_answer_fails() {
         token_case("0", token(true, Some(1), false)),
         token_case("0", token(true, None, false)),
         token_case("0", token(true, Some(0), true)),
+        token_case("a", token(true, None, false)),
         token_case("-", token(false, None, false)),
         token_case("01", token(false, Some(1), false)),
     ];
