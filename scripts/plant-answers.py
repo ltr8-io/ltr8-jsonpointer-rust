@@ -7,8 +7,9 @@ Each wrong answer is planted in a case that the reader runs and that nothing els
 answer is changed in one place, and a case that holds an option or a second thing is taken only
 where the member is of that thing. A case that holds a lone surrogate is skipped by the port's
 declarations, so none is taken. `skipped` reads a list of planted ids and names, for each such
-case, the README's table of capabilities, which the reader holds to what the cases mark: the case
-is not run, and is named by no failure of its own.
+case, the README's table of capabilities, which the reader holds to what the cases mark, and the
+skips, which it holds to the declarations: the case is not run, and is named by no failure of its
+own.
 
 usage: plant-answers.py answers HUB_CASES_DIR OUT_DIR LTR8CASES_PY
        plant-answers.py layout HUB_CASES_DIR OUT_DIR LTR8CASES_PY
@@ -363,10 +364,13 @@ def layout(out: Path, tools):
 
 def skipped(directory: Path, planted: list[str]):
     held = {c["id"]: c for _, data in load(directory) for c in data["cases"]}
-    return [
-        "README.md\tthe table of capabilities" if id in held and not runs(held[id]) else id
-        for id in planted
-    ]
+    named = []
+    for id in planted:
+        if id in held and not runs(held[id]):
+            named += ["README.md\tthe table of capabilities", "each skip is marked"]
+        else:
+            named.append(id)
+    return named
 
 
 def main():

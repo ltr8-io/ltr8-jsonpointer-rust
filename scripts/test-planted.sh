@@ -46,7 +46,7 @@ run() {
 
 # The hub's own plantings. One falls on a case of a lone surrogate, which the port skips: the
 # reader has no answer of it to compare, and the README's table of capabilities, which no longer
-# counts what the cases mark, is what fails.
+# counts what the cases mark, and the skips, which no longer match the declarations, are what fail.
 mkdir -p "$COPY/hub/conformance/cases"
 python3 -I "$TOOLS" plant --kind answer --cases "$CASES" --out "$COPY/hub/conformance/cases" \
   | tee "$COPY/hub/notes"
