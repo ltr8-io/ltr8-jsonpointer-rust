@@ -65,8 +65,14 @@ touches.
 The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
 any other. **A suite that is not fetched fails the tests**, and is never skipped.
 `LTR8_HUB_JSONPOINTER` names another checkout of the hub, so that the port is tested on a change to
-the suite before the pin moves. `scripts/test-planted.sh` copies the suite with wrong answers in it,
-by `conformance/tools/ltr8cases.py plant`, and fails unless the reader fails and names each one.
+the suite before the pin moves. `scripts/test-planted.sh` copies the suite with wrong answers in it
+four times, and fails unless the reader fails and names each one: the hub's seven
+(`conformance/tools/ltr8cases.py plant --kind answer`), one wrong answer of each kind the reader
+compares (`scripts/plant-answers.py answers`), the hub's faults of version 3's parts
+(`plant --kind write`), and faults of the suite as a whole (`scripts/plant-answers.py layout`). A
+planting that falls on a case the port skips is named by the README's table of capabilities, which
+then counts otherwise than the cases mark. The reader's own tests are in `tests/hub/main.rs`: each
+comparison it makes fails a wrong answer put in place of the port's.
 
 **Time and memory are measured, and no test holds a clock.** `cargo build --release --example
 measure`, then `measure <what> <octets>` under `/usr/bin/time -l` (macOS) or `-v` (Linux). The
@@ -140,18 +146,36 @@ major version is the project's, released in every port together under the hub's
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes, but the 122 of `lone_surrogates`**, which the
-  port declares it lacks, with the 16 of `ENCODING` among them: no `str` of Rust's holds a lone
-  surrogate, so a token to write that has one cannot be made. The 522 of `octets` run too, since a
-  read takes bytes that are no UTF-8 (`tests/hub`). The counts are asserted by family, by format
-  and in all, and so is the README's table of capabilities, so a change of the pin changes them.
-  The 4 cases that state an option below 0 run as refusals of the options, since a `usize` cannot
-  hold one (`the_port_answers_every_case`). A case of an option that the reader does not know fails
-  (`a_case_of_an_option_not_known_fails`), a wrong answer in a case is found
+- **Every case of the hub's suite, of version 3 of the case format, runs and passes, but the 136 of
+  `lone_surrogates`**, which the port declares it lacks, with the 30 of the writer's reason
+  `LONE_SURROGATE` among them, which it declares too: no `str` of Rust's holds a lone surrogate, so
+  a token to write that has one cannot be made. It declares none of `write_options`,
+  `write_reasons` and `count`: a write takes both options, and its refusal carries its reason or
+  constraint and a length's count. The 522 of `octets` run too, since a read takes bytes that are
+  no UTF-8 (`tests/hub`). The counts are asserted by family, by format and in all, and so are the
+  README's table of capabilities, its writer's reasons and its limits, of which it lists none, so a
+  change of the pin changes them. The 4 cases that state an option below 0 run as refusals of the
+  options, since a `u64` cannot hold one, and the 2 spellings out of bounds are each refused for
+  the `min_length` their `written` breaks (`the_port_answers_every_case`). Each case's answers are
+  gathered first and then compared (`observe`, `compare`): every read of its format, held to agree;
+  of an accepted case, every write of the pointer read, by value and by tokens into a `String` and
+  a `Vec<u8>`, with its checks, `written` read again, and the pointer made of its tokens with its
+  parent and its child; of a `value`, every write of the format of its options, each writing
+  `written` and reading it back, or refusing as the case says, its kind, constraint, count and
+  bound compared, with nothing appended; and of a text, its write as given, or its refusal with the
+  read's. Each comparison and each check fails a wrong answer put in place of the port's
+  (`each_comparison_of_a_read_fails_a_wrong_answer_in_place_of_the_ports`,
+  `each_comparison_of_a_write_fails_a_wrong_answer_in_place_of_the_ports`,
+  `each_read_that_disagrees_fails_the_case`,
+  `each_question_of_a_pointer_read_fails_a_wrong_answer_in_place_of_the_ports`,
+  `each_question_of_a_value_and_of_a_text_as_given_fails_a_wrong_answer`), and every question is
+  asked (`every_question_is_asked_of_a_case`). A case of an option that the reader does not know
+  fails (`a_case_of_an_option_not_known_fails`), a wrong answer in a case is found
   (`a_wrong_answer_fails`, `scripts/test-planted.sh`), a stated index past the end of its text is a
-  fault of the suite and not a clamp (`an_index_past_the_end_of_its_text_is_a_fault`), a suite not
-  fetched fails (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by name
-  (`a_suite_of_another_version_is_refused_by_name`).
+  fault of the suite and not a clamp (`an_index_past_the_end_of_its_text_is_a_fault`), and so is a
+  count or an index out of its place (`a_count_or_an_index_out_of_its_place_is_a_fault`), a suite
+  not fetched fails (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by
+  name (`a_suite_of_another_version_is_refused_by_name`).
 - **The length is judged first, from the length of the text alone**: a text past a limit, or short
   of one, is refused for that whatever else is wrong (`the_length_is_refused_whatever_else_is_wrong`
   and the suite's `choice-length-limit`). The length is counted in code points by
@@ -252,6 +276,7 @@ Each is easy to break silently; the test that holds it is named.
   (`every_character_and_leading_octet_is_judged_as_the_host_does`).
 - **A pointer is written as a `String` is, and pads to a width**
   (`a_pointer_pads_as_a_string_does`).
-- **The suite's reader refuses what the contract says it must fail**: a case of a token or of a
-  value with options, and an unknown member of an answer
-  (`a_case_of_a_token_or_a_value_with_options_fails`, `an_unknown_member_of_an_answer_fails`).
+- **The suite's reader refuses what the contract says it must fail**: a case of a token with
+  options, an unknown member of an answer, and a limit in the README's list, which the port has no
+  refusal for (`a_case_of_a_token_with_options_fails`, `an_unknown_member_of_an_answer_fails`,
+  `the_limits_are_read_from_their_table_alone`).

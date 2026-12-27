@@ -121,7 +121,11 @@ points. That is the one place the read and the write part: a bound judges the te
 a fragment read under a `min_length` may be written shorter, as `/%41%41`, seven code points, is
 written `/AA`, three. `read_str` and `write_str` go both ways under every option. A refused write
 appends nothing. A token is a `str`, which holds no lone surrogate, so no write meets a token it
-cannot spell. `as_str()`, `to_fragment()` and `Display` are held to no bound.
+cannot spell: the hub's suite states 30 such tokens, refused for its writer's reason
+`LONE_SURROGATE`, and the port skips them, as it declares. `as_str()`, `to_fragment()` and `Display`
+are a pointer's own text: they take no format and no option, are held to no length, and are no
+write that the hub's suite asks, which asks a format's writes alone. That is the hub's reading of
+its contract, in its suite's The formats, on which the owner has not ruled.
 
 **A caller's own error.** Every read and write answers the library's `JsonPointerParserError`, which
 holds nothing of the input. A caller that wants its own makes it at the call, where it holds the
@@ -339,7 +343,7 @@ cargo build --locked --target thumbv7m-none-eabi
 
 The build for `thumbv7m-none-eabi` needs `rustup target add thumbv7m-none-eabi`. The tests make a
 text of 1 GiB of zero bytes, which is never touched. The suite is read from the hub at the commit
-the script pins.
+the script pins, written to version 3 of the case format.
 
 ## Issues and contributions
 

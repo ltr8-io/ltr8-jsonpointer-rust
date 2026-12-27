@@ -7,8 +7,11 @@ use std::{env, fs};
 
 use serde_json::{Map, Value};
 
-const VERSION: &str = "The cases are written to version 2 of the case format.";
+const VERSION: &str = "The cases are written to version 3 of the case format.";
 const VERSION_START: &str = "The cases are written to version ";
+
+/// The constraints that bound a length, beside which alone a refusal holds a `count`.
+const LENGTHS: [&str; 3] = ["min_length", "max_length", "length"];
 
 pub struct Case {
     pub id: String,
@@ -18,6 +21,7 @@ pub struct Case {
     pub answer: Answer,
 }
 
+#[derive(Debug)]
 pub enum Asked {
     /// A text, whose UTF-8 is read.
     Text(String),
@@ -37,9 +41,12 @@ pub enum Answer {
     /// The value read, and the text the writer writes for it, which an accepted case holds where
     /// the format writes.
     Accepted(Value, Option<String>),
+    /// The text that the writer writes for a value.
     Written(String),
+    /// A reason, and the index where a read states one: a refused write states none.
     Reason(String, Option<usize>),
-    Constraint(String),
+    /// The option or rule broken, and the count a refusal for a length holds.
+    Constraint(String, Option<u64>),
     Options,
 }
 
@@ -48,6 +55,10 @@ pub struct Suite {
     pub cases: Vec<Case>,
     /// The capabilities the README lists, each with the number of cases it says mark it.
     pub capabilities: BTreeMap<String, usize>,
+    /// The writer's reasons the README lists, in the order of their names.
+    pub writer_reasons: BTreeSet<String>,
+    /// The refusals the README lists as limits.
+    pub limits: BTreeSet<String>,
     /// What breaks the contract, each with its file.
     pub faults: Vec<String>,
 }
@@ -87,7 +98,7 @@ pub fn check_version(contract: &str) -> Result<(), String> {
         Some(line) => {
             let found = line[VERSION_START.len()..].split(' ').next().unwrap_or("");
             Err(format!(
-                "the suite is of version {found} of the case format, and this reader reads 2"
+                "the suite is of version {found} of the case format, and this reader reads 3"
             ))
         }
         None => Err("the suite's README states no version of the case format".into()),
@@ -103,6 +114,8 @@ pub fn read(directory: &Path) -> Suite {
         files: 0,
         cases: Vec::new(),
         capabilities: capabilities(&contract),
+        writer_reasons: writer_reasons(&contract),
+        limits: limits_of(&contract),
         faults: Vec::new(),
     };
     let mut ids = BTreeSet::new();
@@ -119,9 +132,14 @@ pub fn read(directory: &Path) -> Suite {
         .collect();
     for (name, path) in names {
         suite.files += 1;
-        if let Err(fault) = read_file(&name, &path, &mut ids, &mut suite.cases) {
-            suite.faults.push(format!("{name}: {fault}"));
+        // A fault of a case is the case's, and the file's other cases are read.
+        let mut faults = Vec::new();
+        if let Err(fault) = read_file(&name, &path, &mut ids, &mut suite.cases, &mut faults) {
+            faults.push(fault);
         }
+        suite
+            .faults
+            .extend(faults.into_iter().map(|fault| format!("{name}: {fault}")));
     }
     if suite.cases.is_empty() {
         suite.faults.push("the suite holds no case".into());
@@ -134,6 +152,7 @@ fn read_file(
     path: &Path,
     ids: &mut BTreeSet<String>,
     cases: &mut Vec<Case>,
+    faults: &mut Vec<String>,
 ) -> Result<(), String> {
     if !fs::symlink_metadata(path).is_ok_and(|found| found.is_file()) {
         return Err("is no regular file".into());
@@ -156,16 +175,18 @@ fn read_file(
     };
     nothing_left(&file)?;
     for (at, case) in stated.into_iter().enumerate() {
-        let case = read_case(&family, case).map_err(|fault| format!("case {at}: {fault}"))?;
-        if !ids.insert(case.id.clone()) {
-            return Err(format!("{} appears twice", case.id));
+        match read_case(&family, case) {
+            Ok(case) if !ids.insert(case.id.clone()) => {
+                faults.push(format!("{} appears twice", case.id));
+            }
+            Ok(case) => cases.push(case),
+            Err(fault) => faults.push(format!("case {at}: {fault}")),
         }
-        cases.push(case);
     }
     Ok(())
 }
 
-fn read_case(family: &str, case: Value) -> Result<Case, String> {
+pub fn read_case(family: &str, case: Value) -> Result<Case, String> {
     if holds_null(&case) {
         return Err("holds null".into());
     }
@@ -215,6 +236,16 @@ fn read_case(family: &str, case: Value) -> Result<Case, String> {
                     "{id} reads nothing and refuses more than its options"
                 ));
             }
+            // A value has no position, so its refusal names none.
+            if matches!(
+                (asked, &answer),
+                (
+                    Asked::Value(_) | Asked::LoneValue,
+                    Answer::Reason(_, Some(_))
+                )
+            ) {
+                return Err(format!("{id} refuses a value at an index"));
+            }
             answer
         }
         (
@@ -263,12 +294,66 @@ fn capabilities(contract: &str) -> BTreeMap<String, usize> {
     for line in lines.take_while(|line| !line.starts_with("## ")) {
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
         let name = cells.get(1).and_then(|cell| cell.strip_prefix('`'));
-        let count = cells.get(2).and_then(|cell| cell.parse().ok());
+        // A count of thousands is written with a comma: `1,451`.
+        let count = cells
+            .get(2)
+            .and_then(|cell| cell.replace(',', "").parse().ok());
         if let (Some(name), Some(count)) = (name.and_then(|n| n.strip_suffix('`')), count) {
             found.insert(name.to_owned(), count);
         }
     }
     found
+}
+
+/// The reasons of the README's table of the writer's reasons: the first cell of each row.
+fn writer_reasons(contract: &str) -> BTreeSet<String> {
+    let mut lines = contract
+        .lines()
+        .skip_while(|line| *line != "## The writer's reasons");
+    lines.next();
+    lines
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|cell| cell.split('`').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The refusals that the README's `## The limits` lists: the first cell of each row of its table
+/// of limits, and none of its table of the ceilings of `max_length`, which are constraints.
+pub fn limits_of(contract: &str) -> BTreeSet<String> {
+    let mut limits = BTreeSet::new();
+    let mut in_section = false;
+    let mut listing = false;
+    let mut header = true;
+    for line in contract.lines() {
+        if line.starts_with("## ") {
+            in_section = line == "## The limits";
+            listing = false;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if !line.starts_with('|') {
+            listing = false;
+            header = true;
+            continue;
+        }
+        let first = line
+            .trim_start_matches('|')
+            .split('|')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if header {
+            header = false;
+            listing = !first.starts_with("`max_length`");
+        } else if listing && !first.starts_with('-') && !first.starts_with(':') {
+            limits.insert(first.trim_matches('`').to_owned());
+        }
+    }
+    limits
 }
 
 fn read_refusal(refused: Value) -> Result<Answer, String> {
@@ -280,7 +365,22 @@ fn read_refusal(refused: Value) -> Result<Answer, String> {
             .transpose()?;
         Answer::Reason(string(reason)?, index.map(|index| index as usize))
     } else if let Some(constraint) = refused.remove("constraint") {
-        Answer::Constraint(string(constraint)?)
+        let constraint = string(constraint)?;
+        // A count stands beside a constraint that bounds a length, and beside no other.
+        let count = refused
+            .remove("count")
+            .map(|count| count.as_u64().ok_or("`count` is no count"))
+            .transpose()?;
+        match (LENGTHS.contains(&constraint.as_str()), count) {
+            (true, None) => return Err(format!("refuses for {constraint} with no `count`")),
+            (false, Some(_)) => {
+                return Err(format!(
+                    "holds a `count` beside {constraint}, which bounds no length"
+                ));
+            }
+            _ => {}
+        }
+        Answer::Constraint(constraint, count)
     } else if take(&mut refused, "options")? == Value::Bool(true) {
         Answer::Options
     } else {
