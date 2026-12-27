@@ -31,38 +31,46 @@ ltr8-jsonpointer = "1.0"
 
 ```rust
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError, Reason, array_index,
+    Constraint, Form, JsonPointer, JsonPointerFormat, JsonPointerParserError, Reason, array_index,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // A pointer holds its text. Its tokens are decoded when they are asked for.
-    let pointer = JsonPointer::parse("/foo/a~1b/0")?;
+    // A format reads a pointer. The pointer holds its text, and its tokens are decoded when they
+    // are asked for.
+    let pointer = JsonPointerFormat::STANDARD.read("/foo/a~1b/0")?;
     assert_eq!(pointer.tokens().collect::<Vec<_>>(), ["foo", "a/b", "0"]);
     assert_eq!(pointer.as_str(), "/foo/a~1b/0");
     assert_eq!(array_index("0"), Some(0));
 
-    // One is made of tokens, and written as text or as a URI fragment, which has no `#` here.
+    // The same format writes one, into a `String` or a `Vec<u8>`; the fragment's has no `#`.
     let made = JsonPointer::from_tokens(["c%d", "e^f", "\u{e9}"]);
-    assert_eq!(made.as_str(), "/c%d/e^f/\u{e9}");
-    assert_eq!(made.to_fragment(), "/c%25d/e%5Ef/%C3%A9");
-    assert_eq!(JsonPointer::parse_fragment("/c%25d/e%5Ef/%C3%A9")?, made);
+    let mut fragment = String::new();
+    JsonPointerFormat::FRAGMENT.write(&mut fragment, &made)?;
+    assert_eq!(fragment, "/c%25d/e%5Ef/%C3%A9");
+    assert_eq!(JsonPointerFormat::FRAGMENT.read(&fragment)?, made);
 
     // A text refused says why, and where in bytes.
     assert!(matches!(
-        JsonPointer::parse("/a~2"),
+        JsonPointerFormat::STANDARD.read("/a~2"),
         Err(JsonPointerParserError::Syntax { reason: Reason::Escape, index: 2, .. })
     ));
 
-    // A parser with a limit: 16 code points at most, in a `static` if the program likes.
-    static SHORT: JsonPointerParser = match JsonPointerParser::builder().max_length(16).build() {
-        Ok(parser) => parser,
-        Err(_) => panic!("no such parser"),
+    // A format with a bound: 16 code points at most, in a `static` if the program likes.
+    static SHORT: JsonPointerFormat = match JsonPointerFormat::builder().max_length(16).build() {
+        Ok(format) => format,
+        Err(_) => panic!("no such format"),
     };
     assert!(SHORT.is_valid("/a/b"));
     assert!(matches!(
-        SHORT.parse("/a/b/c/d/e/f/g/h/i"),
-        Err(JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, .. })
+        SHORT.read("/a/b/c/d/e/f/g/h/i"),
+        Err(JsonPointerParserError::Length {
+            constraint: Constraint::MaxLength,
+            count: 18,
+            bound: 16,
+            ..
+        })
     ));
+    assert_eq!(SHORT.form(), Form::Text);
     Ok(())
 }
 ```
@@ -71,35 +79,113 @@ The pointer is a type of the library's own, since Rust has none: a struct that h
 text stands for one pointer, so two pointers are equal where their texts are, and the empty text is
 the pointer of no token. Its field is private, so no pointer is made of a text that is no pointer.
 
+## The format
+
+A `JsonPointerFormat` is one immutable value that reads a text of its form and writes a pointer as
+one, under the same options. `JsonPointerFormat::STANDARD` is a pointer's text and
+`JsonPointerFormat::FRAGMENT` a URI fragment identifier, each of no other option;
+`JsonPointerFormat::builder()` makes another, with `form`, `min_length` and `max_length`, and
+`build()` refuses options that admit nothing with a `BuildError`. A format is `Copy`, `Send` and
+`Sync`, holds nothing of what it read, and is built in a `const`. Its accessors, `form()`,
+`min_length()` and `max_length()`, answer the options in force, the defaults included, so a format
+built again from them is equal to the first.
+
+| Method | Answers |
+|---|---|
+| `read(text)` | the pointer, a `Result<JsonPointer, JsonPointerParserError>` |
+| `read_str(text)` | the text as given, borrowed: a `Result<&str, _>`, judged as `read` judges it |
+| `read_value(text, start, fold)` | the caller's fold over the tokens, decoded, from `start`, with no pointer made |
+| `try_read`, `try_read_str`, `try_read_value` | the same, or `None` where the read refuses: no error is made |
+| `is_valid(text)` | whether `read` reads it; it allocates nothing |
+| `write(sink, &pointer)` | appends the pointer in the form to a `String` or a `Vec<u8>` |
+| `write_parts(sink, &tokens)` | appends the pointer of these tokens, each escaped |
+| `write_str(sink, text)` | appends the text as given, where `read_str` reads it |
+| `is_writable(&pointer)`, `is_writable_parts(&tokens)`, `is_writable_str(text)` | whether the write writes it; it spells nothing |
+
+A text is anything that gives its bytes, borrowed: a `str`, a `String`, a slice of either, or octets
+that may be no UTF-8, which are refused as `Encoding` where they are not. A range of a larger text
+is read from a slice of it, and nothing is copied. An index counts bytes from the start of what is
+given, and stands before a character. The same UTF-8 gives the same answer as a `str` and as octets.
+
+Every read of one format reads the same texts, and refuses each with the same error. The fold is
+called once a token, in order, only after the whole text is judged, and never for a text refused.
+A token with no escape is borrowed from the text, and one with an escape is decoded into one buffer
+the read reuses; a fragment that holds a `%` is decoded first into one `String`.
+
+**What a write writes.** A pointer's text is its one text. A fragment is written with the fewest
+percent-encodings: each octet of the text's UTF-8 that the grammar admits is itself, and every other
+is `%` and two upper-case digits. The format's read of what it writes answers an equal pointer: one
+of the same text, which is the same tokens. A write is held to the format's bounds, by the length
+of the text it would append, so `STANDARD` refuses to write a pointer of more than 1,024 code
+points. That is the one place the read and the write part: a bound judges the text's spelling, and
+a fragment read under a `min_length` may be written shorter, as `/%41%41`, seven code points, is
+written `/AA`, three. `read_str` and `write_str` go both ways under every option. A refused write
+appends nothing. A token is a `str`, which holds no lone surrogate, so no write meets a token it
+cannot spell. `as_str()`, `to_fragment()` and `Display` are held to no bound.
+
+**A caller's own error.** Every read and write answers the library's `JsonPointerParserError`, which
+holds nothing of the input. A caller that wants its own makes it at the call, where it holds the
+text, the slice and the format, with `map_err` or a `From` of its own; the function is called for a
+refusal alone, never by a quiet read or a check:
+
+```rust
+use ltr8_jsonpointer::{JsonPointer, JsonPointerFormat, JsonPointerParserError};
+
+#[derive(Debug)]
+struct FieldError {
+    text: String,
+    error: JsonPointerParserError,
+}
+
+fn field(text: &str) -> Result<JsonPointer, FieldError> {
+    JsonPointerFormat::STANDARD
+        .read(text)
+        .map_err(|error| FieldError { text: text.to_owned(), error })
+}
+
+assert_eq!(field("a").unwrap_err().text, "a");
+```
+
 ## The public surface
 
 | Name | What it does |
 |---|---|
-| `JsonPointer` | A pointer. `Clone`, `Eq`, `Hash`, `Default` (the pointer of no token), `Display`, `FromStr` |
-| `JsonPointer::parse(text)` | Reads a pointer's text, or refuses it with a `JsonPointerParserError` |
-| `JsonPointer::parse_fragment(text)` | Reads a URI fragment identifier, without its `#` |
-| `JsonPointer::is_valid(text)`, `is_valid_fragment(text)` | Whether the read succeeds, and makes no pointer |
+| `JsonPointerFormat` | The format: `STANDARD`, `FRAGMENT`, `builder()`, and the reads and writes above |
+| `JsonPointerFormatBuilder` | `form(Form)`, `min_length(n)`, `max_length(n)`, each a `u64`, then `build()`, a `Result` |
+| `Form` | `Text`, the default, or `Fragment` |
+| `Sink` | What a write appends to: `String` and `Vec<u8>`, and no other, the trait sealed |
+| `JsonPointer` | A pointer. `Clone`, `Eq`, `Hash`, `Default` (the pointer of no token), `Display`, `FromStr` (the read of `STANDARD`) |
 | `JsonPointer::from_tokens(tokens)` | A pointer of tokens, which refuses nothing |
 | `pointer.tokens()` | The tokens decoded, an iterator of `Cow<str>`, borrowed where a token has no escape |
 | `pointer.parent()` | The pointer without its last token, an `Option`: `None` for the pointer of no token |
 | `pointer.child(token)` | The pointer with one more token, which refuses nothing |
 | `pointer.as_str()`, `to_string()` | The text. Its UTF-8 octets are `as_str().as_bytes()` |
 | `pointer.to_fragment()` | The fragment, a `String`, with the fewest percent-encodings |
-| `JsonPointerParser::builder()`, `fragment_builder()` | Begin a parser of a pointer's text or of a fragment: `min_length(n)`, `max_length(n)`, then `build()` |
-| `JsonPointerParser::parse(text)`, `is_valid(text)` | The two reads, under the options |
 | `is_array_index(token)`, `array_index(token)`, `is_after_last(token)` | What section 4 says of a token |
-| `JsonPointerParserError` | `Syntax { reason, index }` or `Constraint { constraint, bound }` |
+| `JsonPointerParserError` | `Syntax { reason, index }` or `Length { constraint, count, bound }` |
 | `Reason` | `Character`, `Percent`, `Encoding`, `Start`, `Escape` |
-| `Constraint` | `MinLength`, `MaxLength` |
-| `BuildError` | Options that make no parser, with a message that says why |
+| `Constraint` | `MinLength`, `MaxLength`: which bound a `Length` broke |
+| `BuildError` | Options that make no format, with a message that says why |
 
-A text is anything that gives its bytes, borrowed: a `str`, a `String`, a slice of either, or octets
-that may be no UTF-8, which are refused as `Encoding` where they are not. A range of a larger text
-is read from a slice of it, and nothing is copied. An index counts bytes from the start of what is
-given, and stands before a character. The same UTF-8 gives the same answer as a `str` and as octets.
-A token is a `str`, which holds no lone surrogate, so making a pointer refuses nothing.
-`JsonPointerParser` is `Copy` and `const`. The enums are `#[non_exhaustive]`: a minor version may
-add a reason or a constraint, and a caller that matches every one keeps a default arm.
+The enums are `#[non_exhaustive]`: a minor version may add a reason or a constraint, and a caller
+that matches every one keeps a default arm.
+
+## From 1.0
+
+The parser and the value's reads are gone; each is a call on a format.
+
+| 1.0 | Now |
+|---|---|
+| `JsonPointer::parse(text)` | `JsonPointerFormat::STANDARD.read(text)`; `FromStr` stays, and is that read |
+| `JsonPointer::parse_fragment(text)` | `JsonPointerFormat::FRAGMENT.read(text)` |
+| `JsonPointer::is_valid(text)`, `is_valid_fragment(text)` | `JsonPointerFormat::STANDARD.is_valid(text)`, `FRAGMENT.is_valid(text)` |
+| `JsonPointerParser::builder()`, `fragment_builder()` | `JsonPointerFormat::builder()`, `.form(Form::Fragment)` |
+| `JsonPointerParser`, `JsonPointerParserBuilder` | `JsonPointerFormat`, `JsonPointerFormatBuilder` |
+| `parser.parse(text)`, `parser.is_valid(text)` | `format.read(text)`, `format.is_valid(text)` |
+| `.min_length(n)`, `.max_length(n)` of a `usize` | the same of a `u64` |
+| `JsonPointerParserError::Constraint { constraint, bound: Some(n) }` | `JsonPointerParserError::Length { constraint, count, bound: n }` |
+| `.ok()` of a read | `try_read`, which makes no error |
+| `pointer.as_str()`, `to_fragment()` | the same, held to no bound; `format.write` is held to the format's |
 
 ## What is read
 
@@ -141,31 +227,37 @@ token itself.
 ## The limits
 
 A read refuses a text longer than its `max_length`, which is 1,024 code points for a pointer
-and 8,192 for a fragment where it is not set, and a parser can raise that to 8,192 and 65,536 at
-most. The limits are the library's and no standard's, since RFC 6901 bounds no pointer and RFC 3986
+and 8,192 for a fragment where it is not set, and a format can raise that to 8,192 and 65,536 at
+most. The bounds are the library's and no standard's, since RFC 6901 bounds no pointer and RFC 3986
 no fragment. A text is counted as it is written, so `~0` counts two and in a fragment `%C3%A9`
 counts six. A character is one code point however many octets it has, and each maximal subpart of
 octets that are no UTF-8 is one (section 3.9 of the Unicode Standard); ltr8-unicode-units counts
-them. A text longer than the upper bound is for a parser of one's own. Making a pointer of
-tokens and writing one are not limited.
+them. A text longer than the upper bound is for a parser of one's own. A format's write is held
+to its bounds by the text it would append; making a pointer of tokens, `as_str` and `to_fragment`
+are not.
 
 | Option | Admits | Where it is not set | Upper bound, pointer | Upper bound, fragment |
 |---|---|---|---|---|
 | `max_length` | a text of at most this length | 1,024, or 8,192 for a fragment | 8,192 | 65,536 |
-| `min_length` | a text of at least this length | any length | 8,192 | 65,536 |
+| `min_length` | a text of at least this length | 0 | 8,192 | 65,536 |
 
 ```rust
-use ltr8_jsonpointer::{Constraint, JsonPointerParser, JsonPointerParserError};
+use ltr8_jsonpointer::{Constraint, JsonPointerFormat, JsonPointerParserError};
 
 fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
     // A pointer of 4,096 code points at most, past the default of 1,024.
-    let parser = JsonPointerParser::builder().max_length(4096).build()?;
-    assert!(parser.is_valid(&format!("/{}", "a".repeat(2000))));
-    // A text past the limit is refused for its length, not as malformed, whatever else is wrong.
-    let refusal = parser.parse(&"~".repeat(5000)).unwrap_err();
+    let format = JsonPointerFormat::builder().max_length(4096).build()?;
+    assert!(format.is_valid(&format!("/{}", "a".repeat(2000))));
+    // A text past the bound is refused for its length, not as malformed, whatever else is wrong.
+    let refusal = format.read(&"~".repeat(5000)).unwrap_err();
     assert!(matches!(
         refusal,
-        JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, .. }
+        JsonPointerParserError::Length {
+            constraint: Constraint::MaxLength,
+            count: 5000,
+            bound: 4096,
+            ..
+        }
     ));
     Ok(())
 }
@@ -173,18 +265,18 @@ fn main() -> Result<(), ltr8_jsonpointer::BuildError> {
 
 The length is judged first, `min_length` before `max_length`, by ltr8-unicode-units, which reads
 nothing of a text that its size in octets settles and no more of another than the answer needs. A
-`JsonPointerParserError::Constraint` names the option and has no index, and its `bound` is the
-figure the length was held to, in code points (`Some` of `min_length` or `max_length`), and nothing
-of the text. `JsonPointerParserError` is the base of the two kinds; a later version may add a kind,
-so a `match` on it keeps an arm for the rest. A malformed text is a
+`JsonPointerParserError::Length` names the bound broken and has no index: its `bound` is the figure
+the length was held to, and its `count` the length in code points, of the text read or of the text
+a write would have appended. A read counts it only when it makes the error, which `try_read` and
+`is_valid` never do. `JsonPointerParserError` is the one type of the two kinds; a later version may
+add a kind, so a `match` on it keeps an arm for the rest. A malformed text is a
 `JsonPointerParserError::Syntax`, and the two are told apart by the variant. The empty text is a
 pointer, so a `max_length` of 0 admits it and nothing more.
 
-Options make no parser in two cases, and `build` says why in a `BuildError`: a `max_length` above
+Options make no format in two cases, and `build` says why in a `BuildError`: a `max_length` above
 its upper bound, which is not allowed, and a `min_length` above the `max_length` set or by default,
-which admits nothing. A setter called twice keeps the second. An option is a `usize`, so a number
-below 0 cannot be given. Two parsers are equal when they read the same kind of text and were made
-of the same options.
+which admits nothing. A setter called twice keeps the second. An option is a `u64`, so a number
+below 0 cannot be given. Two formats are equal where their form and their bounds in force are.
 
 ## How much it costs
 
@@ -194,14 +286,14 @@ one run move by a tenth or more with the load.
 
 | What | Text | Time | A byte |
 |---|---|---:|---:|
-| `parse`, 4,096 tokens of one character | 8,192 octets | 2.8 us | 0.34 ns |
-| `parse`, one token | 8,192 octets | 2.8 us | 0.34 ns |
-| `parse`, `~0~1` throughout | 8,190 octets | 2.8 us | 0.34 ns |
+| `read`, 4,096 tokens of one character | 8,192 octets | 2.8 us | 0.34 ns |
+| `read`, one token | 8,192 octets | 2.8 us | 0.34 ns |
+| `read`, `~0~1` throughout | 8,190 octets | 2.8 us | 0.34 ns |
 | `is_valid`, 4,096 tokens | 8,192 octets | 2.5 us | 0.3 ns |
-| `parse_fragment`, 32,768 tokens | 65,536 octets | 220 us | 3.4 ns |
-| `parse_fragment`, one token | 65,536 octets | 176 us | 2.7 ns |
-| `parse_fragment`, `%C3%A9%41` throughout | 65,530 octets | 252 us | 3.8 ns |
-| `is_valid_fragment`, the same | 65,530 octets | 193 us | 2.9 ns |
+| `read` of `FRAGMENT`, 32,768 tokens | 65,536 octets | 220 us | 3.4 ns |
+| `read` of `FRAGMENT`, one token | 65,536 octets | 176 us | 2.7 ns |
+| `read` of `FRAGMENT`, `%C3%A9%41` throughout | 65,530 octets | 252 us | 3.8 ns |
+| `is_valid` of `FRAGMENT`, the same | 65,530 octets | 193 us | 2.9 ns |
 | a fault at the first byte, or the last | 8,192 octets | 0.18 to 2.5 us | 0.02 to 0.3 ns |
 | `tokens`, one token, all walked | 8,192 octets | 0.7 us | 0.08 ns |
 | `tokens`, 4,096 tokens, all walked | 8,192 octets | 18 us | 2.2 ns |
@@ -214,13 +306,16 @@ Each cost is at most linear in the text, whatever its tokens: `tokens` of 8,192 
 for one token and 18 us for 4,096. A fault is found after a pass for the encoding, since the
 encoding is judged before the start and the escapes. The peak memory of each run, with the texts of
 the run, was 1.7 to 2.1 MB, and 1.7 MB where a text of 1 GiB was refused. A text of more than four
-times a limit in octets costs a comparison on its length, 3.1 ns whatever its size, timed over two
-million calls on a text of zero bytes that is never touched, with the answer shown after the clock
-stops. A text between the limit and four times it in octets is now counted in code points, which
-reads it as far as the count needs, and not judged on its length alone. A test holds the answer for
-1 GiB of them, and a test holds no clock, so the cost is measured and not tested. `is_valid`
-allocates nothing, and `parse` makes one `String` of the size of the pointer's text, which tests
-count. The empty pointer allocates nothing.
+times a bound in octets costs `is_valid` and `try_read` a comparison on its length, 3.0 to 3.2 ns
+whatever its size, timed over two million calls of `try_read` on a text of 1 GiB of zero bytes that
+is never touched, with the answer shown after the clock stops. `read` refuses it for the same
+reason, and then counts its code points for the error's `count`, which reads every byte. A text
+between the limit and four times it in octets is now counted in code points, which reads it as far
+as the count needs, and not judged on its length alone. A test holds the answer for 1 GiB of them,
+and a test holds no clock, so the cost is measured and not tested. `is_valid`, `read_str`, every
+check and every refusal allocate nothing, `read` makes one `String` of the size of the pointer's
+text, and a write allocates only what its sink grows by, which tests count. The empty pointer
+allocates nothing.
 
 ## Requirements
 

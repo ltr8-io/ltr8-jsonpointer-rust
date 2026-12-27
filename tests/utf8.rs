@@ -1,8 +1,8 @@
 //! The UTF-8 that a pointer and a fragment are read as, against the host's own decoder: every
 //! character, and every leading octet with every second octet. Both reads are asked, `is_valid`
-//! and `parse`, since each judges the octets and a fault in one is not saved by the other.
+//! and `read`, since each judges the octets and a fault in one is not saved by the other.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerParserError, Reason};
+use ltr8_jsonpointer::{JsonPointer, JsonPointerFormat, JsonPointerParserError, Reason};
 
 /// A fragment of a slash and the octets, each encoded.
 fn encoded(octets: &[u8]) -> String {
@@ -24,16 +24,16 @@ fn same_as_the_host(octets: &[u8]) {
     let host = std::str::from_utf8(octets);
     // A tilde is an escape, and no octet of a sequence beyond ASCII is one.
     let (read_pointer, read_fragment) = (
-        JsonPointer::parse(&pointer),
-        JsonPointer::parse_fragment(&fragment),
+        JsonPointerFormat::STANDARD.read(&pointer),
+        JsonPointerFormat::FRAGMENT.read(&fragment),
     );
     assert_eq!(
-        JsonPointer::is_valid(&pointer),
+        JsonPointerFormat::STANDARD.is_valid(&pointer),
         host.is_ok(),
         "{octets:02X?}"
     );
     assert_eq!(
-        JsonPointer::is_valid_fragment(&fragment),
+        JsonPointerFormat::FRAGMENT.is_valid(&fragment),
         host.is_ok(),
         "{octets:02X?}"
     );
@@ -82,7 +82,7 @@ fn every_character_and_leading_octet_is_judged_as_the_host_does() {
         let octets = c.encode_utf8(&mut buffer).as_bytes().to_vec();
         if c == '~' {
             // A tilde that escapes nothing, which is no character's fault.
-            assert!(!JsonPointer::is_valid("/~"));
+            assert!(!JsonPointerFormat::STANDARD.is_valid("/~"));
             continue;
         }
         same_as_the_host(&octets);

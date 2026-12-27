@@ -10,7 +10,7 @@
 mod random;
 
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError, Reason, array_index,
+    Constraint, Form, JsonPointer, JsonPointerFormat, JsonPointerParserError, Reason, array_index,
     is_after_last, is_array_index,
 };
 use random::Random;
@@ -115,11 +115,11 @@ fn said(answer: Result<JsonPointer, JsonPointerParserError>) -> Expected {
         Err(JsonPointerParserError::Syntax { reason, index, .. }) => {
             Expected::Refused(reason, index)
         }
-        Err(JsonPointerParserError::Constraint {
+        Err(JsonPointerParserError::Length {
             constraint: Constraint::MinLength,
             ..
         }) => Expected::TooShort,
-        Err(JsonPointerParserError::Constraint {
+        Err(JsonPointerParserError::Length {
             constraint: Constraint::MaxLength,
             ..
         }) => Expected::TooLong,
@@ -153,35 +153,35 @@ fn second_fragment_text(tokens: &[String]) -> String {
 fn same(fragment: bool, text: &[u8], min: Option<usize>, max: Option<usize>) {
     let expected = second_read(fragment, text, min, max);
     let mut builder = if fragment {
-        JsonPointerParser::fragment_builder()
+        JsonPointerFormat::builder().form(Form::Fragment)
     } else {
-        JsonPointerParser::builder()
+        JsonPointerFormat::builder()
     };
     if let Some(min) = min {
-        builder = builder.min_length(min);
+        builder = builder.min_length(min as u64);
     }
     if let Some(max) = max {
-        builder = builder.max_length(max);
+        builder = builder.max_length(max as u64);
     }
-    let Ok(parser) = builder.build() else {
-        // Options that admit nothing make no parser, which the second reading has no word on.
+    let Ok(format) = builder.build() else {
+        // Options that admit nothing make no format, which the second reading has no word on.
         return;
     };
     assert_eq!(
-        said(parser.parse(text)),
+        said(format.read(text)),
         expected,
         "{text:?} {min:?} {max:?}"
     );
     assert_eq!(
-        parser.is_valid(text),
+        format.is_valid(text),
         matches!(expected, Expected::Tokens(_)),
         "{text:?}"
     );
     if min.is_none() && max.is_none() {
         let plain = if fragment {
-            JsonPointer::parse_fragment(text)
+            JsonPointerFormat::FRAGMENT.read(text)
         } else {
-            JsonPointer::parse(text)
+            JsonPointerFormat::STANDARD.read(text)
         };
         assert_eq!(said(plain), expected, "{text:?}");
     }
@@ -194,15 +194,17 @@ fn same(fragment: bool, text: &[u8], min: Option<usize>, max: Option<usize>) {
     assert_eq!(pointer.to_fragment(), second_fragment_text(&tokens));
     let wide = |fragment: bool| {
         let builder = if fragment {
-            JsonPointerParser::fragment_builder().max_length(65536)
+            JsonPointerFormat::builder()
+                .form(Form::Fragment)
+                .max_length(65536)
         } else {
-            JsonPointerParser::builder().max_length(8192)
+            JsonPointerFormat::builder().max_length(8192)
         };
         builder.build().unwrap()
     };
-    assert_eq!(wide(false).parse(pointer.as_str()).as_ref(), Ok(&pointer));
+    assert_eq!(wide(false).read(pointer.as_str()).as_ref(), Ok(&pointer));
     assert_eq!(
-        wide(true).parse(&pointer.to_fragment()).as_ref(),
+        wide(true).read(&pointer.to_fragment()).as_ref(),
         Ok(&pointer)
     );
     assert_eq!(pointer.tokens().collect::<Vec<_>>(), tokens);
@@ -436,16 +438,18 @@ fn random_tokens_are_written_and_read_back() {
         assert_eq!(pointer.tokens().collect::<Vec<_>>(), tokens);
         let wide = |fragment: bool| {
             if fragment {
-                JsonPointerParser::fragment_builder().max_length(65536)
+                JsonPointerFormat::builder()
+                    .form(Form::Fragment)
+                    .max_length(65536)
             } else {
-                JsonPointerParser::builder().max_length(8192)
+                JsonPointerFormat::builder().max_length(8192)
             }
             .build()
             .unwrap()
         };
-        assert_eq!(wide(false).parse(pointer.as_str()).as_ref(), Ok(&pointer));
+        assert_eq!(wide(false).read(pointer.as_str()).as_ref(), Ok(&pointer));
         assert_eq!(
-            wide(true).parse(&pointer.to_fragment()).as_ref(),
+            wide(true).read(&pointer.to_fragment()).as_ref(),
             Ok(&pointer)
         );
         // Each token is appended to its parent as `child` appends it.

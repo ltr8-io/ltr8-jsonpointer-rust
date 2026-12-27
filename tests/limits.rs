@@ -2,11 +2,11 @@
 //! and one more, by default and at the upper bounds of 8,192 and 65,536. The suite holds these
 //! texts too, and a text of any size here.
 
-use ltr8_jsonpointer::{Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError};
+use ltr8_jsonpointer::{Constraint, Form, JsonPointer, JsonPointerFormat, JsonPointerParserError};
 
 fn constraint(error: &JsonPointerParserError) -> Constraint {
     match error {
-        JsonPointerParserError::Constraint { constraint, .. } => *constraint,
+        JsonPointerParserError::Length { constraint, .. } => *constraint,
         other => panic!("{other:?} is no refusal of an option"),
     }
 }
@@ -16,9 +16,9 @@ fn read<T: AsRef<[u8]> + ?Sized>(
     text: &T,
 ) -> Result<JsonPointer, JsonPointerParserError> {
     if fragment {
-        JsonPointer::parse_fragment(text)
+        JsonPointerFormat::FRAGMENT.read(text)
     } else {
-        JsonPointer::parse(text)
+        JsonPointerFormat::STANDARD.read(text)
     }
 }
 
@@ -43,9 +43,9 @@ fn plain(fragment: bool, text: &[u8]) -> Vec<Result<JsonPointer, JsonPointerPars
 
 fn valid(fragment: bool, text: &[u8]) -> bool {
     if fragment {
-        JsonPointer::is_valid_fragment(text)
+        JsonPointerFormat::FRAGMENT.is_valid(text)
     } else {
-        JsonPointer::is_valid(text)
+        JsonPointerFormat::STANDARD.is_valid(text)
     }
 }
 
@@ -79,7 +79,10 @@ fn a_pointer_of_1024_code_points_is_read_and_one_more_is_refused() {
         let text = |n| format!("/{}", character.repeat(n));
         at_the_default(false, &text(1023), &text(1024));
         // One under the limit is read too.
-        assert!(JsonPointer::parse(&text(1022)).is_ok(), "{name}");
+        assert!(
+            JsonPointerFormat::STANDARD.read(&text(1022)).is_ok(),
+            "{name}"
+        );
     }
     // The octets of a pointer of 1,024 characters of four are 4,093: more than the limit, and read.
     assert_eq!(format!("/{}", "\u{1F600}".repeat(1023)).len(), 4093);
@@ -115,23 +118,27 @@ fn each_maximal_subpart_of_octets_that_are_no_utf8_counts_one_code_point() {
             octets
         };
         let at_most = 1023 / each;
-        let refused = JsonPointer::parse(&make(at_most)).unwrap_err();
+        let refused = JsonPointerFormat::STANDARD
+            .read(&make(at_most))
+            .unwrap_err();
         assert!(
             matches!(refused, JsonPointerParserError::Syntax { .. }),
             "{name}: {refused:?}"
         );
-        let over = JsonPointer::parse(&make(1024 / each + 1)).unwrap_err();
+        let over = JsonPointerFormat::STANDARD
+            .read(&make(1024 / each + 1))
+            .unwrap_err();
         assert_eq!(constraint(&over), Constraint::MaxLength, "{name}");
     }
     // `ED A0 80` is three subparts: the slash and three are four.
-    let parser = JsonPointerParser::builder().max_length(3).build().unwrap();
+    let format = JsonPointerFormat::builder().max_length(3).build().unwrap();
     assert_eq!(
-        constraint(&parser.parse(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err()),
+        constraint(&format.read(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err()),
         Constraint::MaxLength
     );
-    let parser = JsonPointerParser::builder().max_length(4).build().unwrap();
+    let format = JsonPointerFormat::builder().max_length(4).build().unwrap();
     assert!(matches!(
-        parser.parse(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err(),
+        format.read(&[b'/', 0xED, 0xA0, 0x80]).unwrap_err(),
         JsonPointerParserError::Syntax { .. }
     ));
 }
@@ -147,31 +154,31 @@ fn a_fragment_of_8192_octets_is_read_and_one_more_is_refused() {
     let pointer_text = a(1024);
     // A pointer of more than its limit is a fragment of fewer than its own.
     assert!(
-        JsonPointer::parse(&pointer_text).is_err()
-            && JsonPointer::parse_fragment(&pointer_text).is_ok()
+        JsonPointerFormat::STANDARD.read(&pointer_text).is_err()
+            && JsonPointerFormat::FRAGMENT.read(&pointer_text).is_ok()
     );
 }
 
-/// A parser at its upper bound reads the text of that length, and refuses one more.
+/// A format at its upper bound reads the text of that length, and refuses one more.
 #[test]
 fn the_upper_bounds_are_read_and_one_more_is_refused() {
     for (fragment, bound) in [(false, 8192), (true, 65536)] {
-        let parser = if fragment {
-            JsonPointerParser::fragment_builder()
+        let format = if fragment {
+            JsonPointerFormat::builder().form(Form::Fragment)
         } else {
-            JsonPointerParser::builder()
+            JsonPointerFormat::builder()
         }
-        .max_length(bound)
+        .max_length(bound as u64)
         .build()
         .unwrap();
         let text = format!("/{}", "a".repeat(bound - 1));
-        assert!(parser.parse(&text).is_ok() && parser.is_valid(&text));
+        assert!(format.read(&text).is_ok() && format.is_valid(&text));
         let more = format!("{text}a");
         assert_eq!(
-            constraint(&parser.parse(&more).unwrap_err()),
+            constraint(&format.read(&more).unwrap_err()),
             Constraint::MaxLength
         );
-        assert!(!parser.is_valid(&more));
+        assert!(!format.is_valid(&more));
         // The default, by comparison, refuses the first.
         assert!(!valid(fragment, text.as_bytes()));
     }
@@ -183,23 +190,23 @@ fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
     for fragment in [false, true] {
         let build = |min| {
             if fragment {
-                JsonPointerParser::fragment_builder()
+                JsonPointerFormat::builder().form(Form::Fragment)
             } else {
-                JsonPointerParser::builder()
+                JsonPointerFormat::builder()
             }
             .min_length(min)
             .build()
             .unwrap()
         };
-        let parser = build(5);
-        assert!(parser.parse("/abcd").is_ok() && parser.is_valid("/abcd"));
-        assert!(parser.parse("/abcde").is_ok());
+        let format = build(5);
+        assert!(format.read("/abcd").is_ok() && format.is_valid("/abcd"));
+        assert!(format.read("/abcde").is_ok());
         for short in ["/abc", "/", ""] {
             assert_eq!(
-                constraint(&parser.parse(short).unwrap_err()),
+                constraint(&format.read(short).unwrap_err()),
                 Constraint::MinLength
             );
-            assert!(!parser.is_valid(short));
+            assert!(!format.is_valid(short));
         }
         // A character counts one: the slash and four of any width are five, and of the fragment
         // `%C3%A9` is six.
@@ -209,16 +216,16 @@ fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
             ("/\u{1F600}\u{e9}\u{20ac}", "/\u{1F600}\u{e9}\u{20ac}a")
         };
         assert_eq!(
-            constraint(&parser.parse(short).unwrap_err()),
+            constraint(&format.read(short).unwrap_err()),
             Constraint::MinLength
         );
-        assert!(parser.parse(enough).is_ok());
+        assert!(format.read(enough).is_ok());
         // The empty text is refused by a least length of 1, and read by a least of 0.
         assert_eq!(
-            constraint(&build(1).parse("").unwrap_err()),
+            constraint(&build(1).read("").unwrap_err()),
             Constraint::MinLength
         );
-        assert!(build(0).parse("").is_ok());
+        assert!(build(0).read("").is_ok());
     }
 }
 
@@ -228,31 +235,40 @@ fn a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read() {
 fn the_length_is_refused_whatever_else_is_wrong() {
     let long_and_wrong = [0xFFu8; 1025]; // 1,025 subparts.
     assert_eq!(
-        constraint(&JsonPointer::parse(&long_and_wrong).unwrap_err()),
+        constraint(
+            &JsonPointerFormat::STANDARD
+                .read(&long_and_wrong)
+                .unwrap_err()
+        ),
         Constraint::MaxLength
     );
     let long_fragment = [b' '; 8193];
     assert_eq!(
-        constraint(&JsonPointer::parse_fragment(&long_fragment).unwrap_err()),
+        constraint(
+            &JsonPointerFormat::FRAGMENT
+                .read(&long_fragment)
+                .unwrap_err()
+        ),
         Constraint::MaxLength
     );
-    let parser = JsonPointerParser::builder().min_length(5).build().unwrap();
+    let format = JsonPointerFormat::builder().min_length(5).build().unwrap();
     for short_and_wrong in ["a", "~", "\u{e9}", "/~"] {
         assert_eq!(
-            constraint(&parser.parse(short_and_wrong).unwrap_err()),
+            constraint(&format.read(short_and_wrong).unwrap_err()),
             Constraint::MinLength
         );
     }
-    let parser = JsonPointerParser::fragment_builder()
+    let format = JsonPointerFormat::builder()
+        .form(Form::Fragment)
         .max_length(3)
         .build()
         .unwrap();
     assert_eq!(
-        constraint(&parser.parse("/a b").unwrap_err()),
+        constraint(&format.read("/a b").unwrap_err()),
         Constraint::MaxLength
     );
     assert!(matches!(
-        parser.parse("%").unwrap_err(),
+        format.read("%").unwrap_err(),
         JsonPointerParserError::Syntax { .. }
     ));
 }
@@ -261,18 +277,18 @@ fn the_length_is_refused_whatever_else_is_wrong() {
 #[test]
 fn a_max_length_of_0_admits_the_empty_text_alone() {
     for fragment in [false, true] {
-        let parser = if fragment {
-            JsonPointerParser::fragment_builder()
+        let format = if fragment {
+            JsonPointerFormat::builder().form(Form::Fragment)
         } else {
-            JsonPointerParser::builder()
+            JsonPointerFormat::builder()
         }
         .max_length(0)
         .build()
         .unwrap();
-        assert_eq!(parser.parse("").unwrap(), JsonPointer::default());
+        assert_eq!(format.read("").unwrap(), JsonPointer::default());
         for more in ["/", "a", "~"] {
             assert_eq!(
-                constraint(&parser.parse(more).unwrap_err()),
+                constraint(&format.read(more).unwrap_err()),
                 Constraint::MaxLength
             );
         }
@@ -286,18 +302,27 @@ fn a_range_is_held_to_its_own_length() {
     larger.extend(b"/");
     larger.extend(vec![b'a'; 1023]);
     larger.extend(vec![b'~'; 5000]);
-    assert!(JsonPointer::parse(&larger[100..1124]).is_ok());
-    assert!(JsonPointer::parse(&larger[100..1125]).is_err());
+    assert!(JsonPointerFormat::STANDARD.read(&larger[100..1124]).is_ok());
+    assert!(
+        JsonPointerFormat::STANDARD
+            .read(&larger[100..1125])
+            .is_err()
+    );
     assert_eq!(
-        constraint(&JsonPointer::parse(&larger[100..1125]).unwrap_err()),
+        constraint(
+            &JsonPointerFormat::STANDARD
+                .read(&larger[100..1125])
+                .unwrap_err()
+        ),
         Constraint::MaxLength
     );
-    assert!(JsonPointer::parse(&larger[100..101]).is_ok());
+    assert!(JsonPointerFormat::STANDARD.read(&larger[100..101]).is_ok());
 }
 
-/// A text of any size past a limit is refused from its length, and its bytes are not read. One GiB
-/// of zero bytes, which are no pointer and no fragment, are refused for their size, and not for
-/// their first byte, which is no `/`. The memory is never touched, since it is zero.
+/// A text of any size past a limit is refused from its length. One GiB of zero bytes, which are no
+/// pointer and no fragment, are refused for their size, and not for their first byte, which is no
+/// `/`. The check and the quiet read never touch the memory, since it is zero; `read` counts the
+/// code points for its error, and reads every byte to do it.
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn a_text_of_any_size_is_refused_for_its_size_alone() {
@@ -315,18 +340,23 @@ fn a_text_of_any_size_is_refused_for_its_size_alone() {
         );
         assert!(!valid(fragment, &text));
         let bound = if fragment { 65536 } else { 8192 };
-        let parser = if fragment {
-            JsonPointerParser::fragment_builder()
+        let format = if fragment {
+            JsonPointerFormat::builder().form(Form::Fragment)
         } else {
-            JsonPointerParser::builder()
+            JsonPointerFormat::builder()
         }
         .max_length(bound)
         .build()
         .unwrap();
         assert_eq!(
-            constraint(&parser.parse(&text).unwrap_err()),
+            constraint(&format.read(&text).unwrap_err()),
             Constraint::MaxLength
         );
-        assert!(!parser.is_valid(&text));
+        assert!(!format.is_valid(&text));
+        assert!(format.try_read(&text).is_none());
+        let JsonPointerParserError::Length { count, .. } = format.read(&text).unwrap_err() else {
+            panic!("no length");
+        };
+        assert_eq!(count, 1 << 30);
     }
 }

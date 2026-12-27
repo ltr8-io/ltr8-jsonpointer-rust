@@ -3,7 +3,7 @@
 //! range of a larger one, as a pointer, as a fragment that encodes them and as a fragment that
 //! holds them raw.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerParser, JsonPointerParserError, Reason};
+use ltr8_jsonpointer::{Form, JsonPointer, JsonPointerFormat, JsonPointerParserError, Reason};
 
 /// A sequence of octets and the place of the first that is not well-formed, which is where its
 /// first sequence that is not begins. `None` is well-formed.
@@ -73,23 +73,23 @@ fn read<T: AsRef<[u8]> + ?Sized>(
     text: &T,
 ) -> Result<JsonPointer, JsonPointerParserError> {
     if fragment {
-        JsonPointer::parse_fragment(text)
+        JsonPointerFormat::FRAGMENT.read(text)
     } else {
-        JsonPointer::parse(text)
+        JsonPointerFormat::STANDARD.read(text)
     }
 }
 
 /// Every entry point that takes octets, asked of one text, in each way: alone, as a range of a
-/// larger text, with a parser made of no option and with the greatest limits.
+/// larger text, with a format made of no option and with the greatest limits.
 fn every_entry_point(
     fragment: bool,
     text: &[u8],
 ) -> Vec<(&'static str, Result<JsonPointer, JsonPointerParserError>)> {
-    let parser = |bound: Option<usize>| {
+    let format = |bound: Option<u64>| {
         let builder = if fragment {
-            JsonPointerParser::fragment_builder()
+            JsonPointerFormat::builder().form(Form::Fragment)
         } else {
-            JsonPointerParser::builder()
+            JsonPointerFormat::builder()
         };
         let builder = bound.map_or(builder, |bound| builder.max_length(bound));
         builder.build().unwrap()
@@ -97,8 +97,8 @@ fn every_entry_point(
     let bound = if fragment { 65536 } else { 8192 };
     let mut answers = vec![
         ("the plain read", read(fragment, text)),
-        ("a parser of no option", parser(None).parse(text)),
-        ("a parser at the bound", parser(Some(bound)).parse(text)),
+        ("a format of no option", format(None).read(text)),
+        ("a format at the bound", format(Some(bound)).read(text)),
         ("a vector", read(fragment, &text.to_vec())),
         (
             "a boxed slice",
@@ -117,7 +117,7 @@ fn every_entry_point(
         larger.extend(after);
         let range = &larger[before.len()..before.len() + text.len()];
         answers.push(("a range of a larger text", read(fragment, range)));
-        answers.push(("a parser, a range", parser(Some(bound)).parse(range)));
+        answers.push(("a format, a range", format(Some(bound)).read(range)));
     }
     answers
 }
@@ -147,7 +147,7 @@ fn octets_that_are_no_utf8_are_refused_by_every_entry_point_as_a_pointer() {
             }
             // Asked as a pointer's validity, too.
             assert_eq!(
-                JsonPointer::is_valid(&text),
+                JsonPointerFormat::STANDARD.is_valid(&text),
                 fault.is_none() && !before.is_empty(),
                 "{text:?}"
             );
@@ -166,7 +166,7 @@ fn the_encoding_is_judged_before_the_start_and_the_escape() {
             let mut text = before.to_vec();
             text.extend(octets);
             text.push(b'~');
-            match JsonPointer::parse(&text) {
+            match JsonPointerFormat::STANDARD.read(&text) {
                 Err(JsonPointerParserError::Syntax { reason, index, .. }) => {
                     assert_eq!(
                         (reason, index),
@@ -202,7 +202,7 @@ fn octets_that_are_no_utf8_are_refused_in_a_fragment_where_they_are_encoded() {
                 }
             }
             assert_eq!(
-                JsonPointer::is_valid_fragment(&text),
+                JsonPointerFormat::FRAGMENT.is_valid(&text),
                 fault.is_none() && !before.is_empty()
             );
         }
@@ -240,8 +240,8 @@ fn octets_beyond_ascii_are_raw_characters_the_fragment_refuses() {
 fn well_formed_octets_read_as_their_text() {
     let text =
         "/a/\u{e9}/\u{20ac}/\u{1F600}/\u{7f}/\u{10ffff}/\u{80}/\u{7ff}/\u{800}/\u{ffff}/\u{10000}";
-    let from_octets = JsonPointer::parse(text.as_bytes()).unwrap();
-    assert_eq!(from_octets, JsonPointer::parse(text).unwrap());
+    let from_octets = JsonPointerFormat::STANDARD.read(text.as_bytes()).unwrap();
+    assert_eq!(from_octets, JsonPointerFormat::STANDARD.read(text).unwrap());
     assert_eq!(from_octets.as_str().as_bytes(), text.as_bytes());
     let tokens: Vec<_> = from_octets.tokens().collect();
     assert_eq!(

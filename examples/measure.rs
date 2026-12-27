@@ -1,6 +1,6 @@
 //! Measures reads, writes and walks at a size: `measure <what> <octets>`, where `what` is one of
 //! the names below. Run it in release mode, under `/usr/bin/time -l` on macOS or `-v` on Linux for
-//! the peak memory. Each text is of `octets` bytes, which the parser is given as its limit, so
+//! the peak memory. Each text is of `octets` bytes, which the format is given as its limit, so
 //! 8,192 and 65,536 are the greatest lengths of a pointer and of a fragment.
 //!
 //! - `pointer-many`, `pointer-one`, `pointer-escapes`, `fragment-many`, `fragment-one`,
@@ -14,14 +14,14 @@
 //!   with escapes, all of them walked.
 //! - `from-tokens`, `to-fragment`, `parent`, `child`: a pointer made,
 //!   written, shortened, lengthened.
-//! - `size-zero`: `octets` bytes of zero, more than the default limit of a pointer, refused for
-//!   their size alone. They are never touched.
+//! - `size-zero`: `octets` bytes of zero, more than the default limit of a pointer, refused by the
+//!   quiet read for their size alone. They are never touched.
 
 use std::env;
 use std::hint::black_box;
 use std::time::Instant;
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerParser};
+use ltr8_jsonpointer::{Form, JsonPointer, JsonPointerFormat};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -30,17 +30,17 @@ fn main() {
     };
     let octets: usize = octets.parse().expect("a number");
     let builder = if what.contains("fragment") {
-        JsonPointerParser::fragment_builder()
+        JsonPointerFormat::builder().form(Form::Fragment)
     } else {
-        JsonPointerParser::builder()
+        JsonPointerFormat::builder()
     };
     // A refusal for size is asked of the default limit and a text of any size.
-    let parser = if what == "size-zero" {
+    let format = if what == "size-zero" {
         builder.build()
     } else {
-        builder.max_length(octets).build()
+        builder.max_length(octets as u64).build()
     }
-    .expect("a parser");
+    .expect("a format");
     let many = |unit: &str| unit.repeat(octets / unit.len());
     let one = || format!("/{}", "a".repeat(octets - 1));
     let (answer, nanos, size) = match what.as_str() {
@@ -50,24 +50,24 @@ fn main() {
                 run(
                     text.len(),
                     20,
-                    || parser.is_valid(&text),
+                    || format.is_valid(&text),
                     |a| format!("{a}"),
                 )
             } else {
-                run(text.len(), 20, || parser.parse(&text), shown)
+                run(text.len(), 20, || format.read(&text), shown)
             }
         }
         "pointer-one" | "fragment-one" => {
             let one = one();
-            run(one.len(), 20, || parser.parse(&one), shown)
+            run(one.len(), 20, || format.read(&one), shown)
         }
         "pointer-escapes" => {
             let text = many("/~0~1");
-            run(text.len(), 20, || parser.parse(&text), shown)
+            run(text.len(), 20, || format.read(&text), shown)
         }
         "fragment-many" => {
             let text = many("/a");
-            run(text.len(), 20, || parser.parse(&text), shown)
+            run(text.len(), 20, || format.read(&text), shown)
         }
         "fragment-encoded" | "valid-fragment-encoded" => {
             let text = many("/%C3%A9%41");
@@ -75,11 +75,11 @@ fn main() {
                 run(
                     text.len(),
                     20,
-                    || parser.is_valid(&text),
+                    || format.is_valid(&text),
                     |a| format!("{a}"),
                 )
             } else {
-                run(text.len(), 20, || parser.parse(&text), shown)
+                run(text.len(), 20, || format.read(&text), shown)
             }
         }
         "fault-start" | "fault-end" | "fault-encoding" => {
@@ -93,8 +93,8 @@ fn main() {
             run(
                 text.len(),
                 20,
-                || parser.parse(&text),
-                |a| format!("{:?}", a.as_ref().expect_err("refused")),
+                || format.try_read(&text),
+                |a| format!("{a:?}"),
             )
         }
         "tokens" | "tokens-one" | "tokens-escaped" => {
@@ -103,7 +103,7 @@ fn main() {
                 "tokens-one" => one(),
                 _ => many("/~0~1"),
             };
-            let pointer = parser.parse(&text).expect("a pointer");
+            let pointer = format.read(&text).expect("a pointer");
             run(
                 text.len(),
                 20,
@@ -130,7 +130,7 @@ fn main() {
             )
         }
         "parent" | "child" => {
-            let pointer = parser.parse(&many("/a")).expect("a pointer");
+            let pointer = format.read(&many("/a")).expect("a pointer");
             if what == "parent" {
                 run(
                     octets,
@@ -147,8 +147,8 @@ fn main() {
             run(
                 text.len(),
                 2_000_000,
-                || parser.parse(&text),
-                |a| format!("{:?}", a.as_ref().expect_err("refused")),
+                || format.try_read(&text),
+                |a| format!("{a:?}"),
             )
         }
         other => panic!("{other} is no measure"),

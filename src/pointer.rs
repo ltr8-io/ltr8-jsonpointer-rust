@@ -4,8 +4,7 @@ use core::fmt;
 use core::str::FromStr;
 
 use crate::error::JsonPointerParserError;
-use crate::parser::{FRAGMENT, POINTER};
-use crate::read::is_fragment_character;
+use crate::format::{Form, JsonPointerFormat, append_fragment, append_token, unescape_into};
 
 /// A JSON Pointer, RFC 6901: the empty pointer, which is the whole document, or reference tokens
 /// each after a `/`, in which `~0` stands for `~` and `~1` for `/`.
@@ -14,9 +13,10 @@ use crate::read::is_fragment_character;
 /// are, and the empty text is the pointer of no token. The tokens are decoded when they are asked
 /// for. No pointer is made of text that is no pointer.
 ///
-/// A pointer is made by a read, which holds the text to a length ([`JsonPointerParser`](
-/// crate::JsonPointerParser)), or by [`from_tokens`](Self::from_tokens) and
-/// [`child`](Self::child), which hold none, as no writer does.
+/// A pointer is made by a read of a [`JsonPointerFormat`], which holds the text to a length, or by
+/// [`from_tokens`](Self::from_tokens) and [`child`](Self::child), which hold none. A format's
+/// [`write`](JsonPointerFormat::write) holds what it writes to its length;
+/// [`as_str`](Self::as_str), [`to_fragment`](Self::to_fragment) and `Display` hold it to none.
 ///
 /// Its field is private, so that a program cannot make one that is no pointer:
 ///
@@ -62,7 +62,7 @@ impl JsonPointer {
     /// ```
     /// use ltr8_jsonpointer::JsonPointer;
     ///
-    /// let pointer = JsonPointer::parse("/a~1b/m~0n")?;
+    /// let pointer: JsonPointer = "/a~1b/m~0n".parse()?;
     /// let tokens: Vec<_> = pointer.tokens().collect();
     /// assert_eq!(tokens, ["a/b", "m~n"]);
     /// # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
@@ -95,53 +95,6 @@ impl JsonPointer {
         child
     }
 
-    /// Reads a pointer's text, which is empty or each token after a `/`, and holds it to the
-    /// default maximum length of 1,024 code points.
-    ///
-    /// A text is anything that gives its bytes, as [`JsonPointerParser::parse`](
-    /// crate::JsonPointerParser::parse) says, which is the read with options.
-    ///
-    /// # Errors
-    ///
-    /// The text is longer than 1,024 code points, or it is no pointer: a lone surrogate cannot be in a
-    /// `str`, but octets that are no UTF-8 are refused.
-    pub fn parse<T: AsRef<[u8]> + ?Sized>(text: &T) -> Result<Self, JsonPointerParserError> {
-        POINTER.parse(text)
-    }
-
-    /// Reads a URI fragment identifier, without its `#`: RFC 3986's `fragment`, whose octets it
-    /// stands for are a pointer's text. The text is held to the default maximum length of 8,192
-    /// code points. Any octet may be percent-encoded.
-    ///
-    /// ```
-    /// use ltr8_jsonpointer::JsonPointer;
-    ///
-    /// let pointer = JsonPointer::parse_fragment("/c%25d/e%5Ef")?;
-    /// assert_eq!(pointer.as_str(), "/c%d/e^f");
-    /// # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// The text is longer than 8,192 code points, or it is no fragment of a pointer.
-    pub fn parse_fragment<T: AsRef<[u8]> + ?Sized>(
-        text: &T,
-    ) -> Result<Self, JsonPointerParserError> {
-        FRAGMENT.parse(text)
-    }
-
-    /// Whether [`parse`](Self::parse) reads the text. It makes no pointer.
-    #[must_use]
-    pub fn is_valid<T: AsRef<[u8]> + ?Sized>(text: &T) -> bool {
-        POINTER.is_valid(text)
-    }
-
-    /// Whether [`parse_fragment`](Self::parse_fragment) reads the text.
-    #[must_use]
-    pub fn is_valid_fragment<T: AsRef<[u8]> + ?Sized>(text: &T) -> bool {
-        FRAGMENT.is_valid(text)
-    }
-
     /// The pointer's text. Its UTF-8 octets are `as_str().as_bytes()`.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -160,31 +113,14 @@ impl JsonPointer {
     /// ```
     #[must_use]
     pub fn to_fragment(&self) -> String {
-        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-        let mut fragment = String::with_capacity(self.text.len());
-        for &octet in self.text.as_bytes() {
-            if is_fragment_character(octet) {
-                fragment.push(char::from(octet));
-            } else {
-                fragment.push('%');
-                fragment.push(char::from(DIGITS[usize::from(octet >> 4)]));
-                fragment.push(char::from(DIGITS[usize::from(octet & 15)]));
-            }
-        }
+        let mut fragment = String::new();
+        append_fragment(&mut fragment, &self.text);
         fragment
     }
 
     /// Writes a `/` and the token, escaped.
     fn push(&mut self, token: &str) {
-        self.text.reserve(1 + token.len());
-        self.text.push('/');
-        for c in token.chars() {
-            match c {
-                '~' => self.text.push_str("~0"),
-                '/' => self.text.push_str("~1"),
-                other => self.text.push(other),
-            }
-        }
+        append_token(&mut self.text, Form::Text, token);
     }
 }
 
@@ -198,9 +134,9 @@ impl fmt::Display for JsonPointer {
 impl FromStr for JsonPointer {
     type Err = JsonPointerParserError;
 
-    /// The same read as [`JsonPointer::parse`].
+    /// The read of [`JsonPointerFormat::STANDARD`].
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        Self::parse(text)
+        JsonPointerFormat::STANDARD.read(text)
     }
 }
 
@@ -210,14 +146,6 @@ fn unescape(token: &str) -> Cow<'_, str> {
         return Cow::Borrowed(token);
     }
     let mut decoded = String::with_capacity(token.len());
-    let mut rest = token;
-    while let Some(at) = rest.find('~') {
-        decoded.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        // A tilde of a judged pointer is followed by 0 or 1, which are one byte each.
-        decoded.push(if after.starts_with('0') { '~' } else { '/' });
-        rest = after.get(1..).unwrap_or("");
-    }
-    decoded.push_str(rest);
+    unescape_into(token, &mut decoded);
     Cow::Owned(decoded)
 }
