@@ -29,7 +29,7 @@ pub enum Asked {
     Value(Value),
     /// A value to write that holds a token with a lone surrogate, which no `str` of Rust's does.
     LoneValue,
-    /// Nothing but to make the parser.
+    /// Nothing but to make the format.
     Options,
 }
 

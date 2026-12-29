@@ -94,7 +94,7 @@ fn grammar(text: &[u8]) -> Result<(), Fault> {
 
 /// The octets that a text stands for, each with the byte of the text where it is written. A
 /// fragment is judged by `grammar` before this reads it, so every `%` has two digits.
-fn octets(kind: Kind, text: &[u8]) -> impl Iterator<Item = (u8, usize)> + '_ {
+pub(crate) fn octets(kind: Kind, text: &[u8]) -> impl Iterator<Item = (u8, usize)> + '_ {
     let mut at = 0;
     core::iter::from_fn(move || {
         let start = at;

@@ -26,7 +26,7 @@ pub enum Reason {
     Escape,
 }
 
-/// The option that the length of a text breaks.
+/// The bound of a length that a text breaks.
 ///
 /// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,9 +39,13 @@ pub enum Constraint {
     MaxLength,
 }
 
-/// A text refused, or a text of a length that a parser's options refuse.
+/// A text refused, or a text or a pointer of a length that a format's options refuse: what every
+/// read and write of a [`JsonPointerFormat`](crate::JsonPointerFormat) answers when it refuses.
 ///
-/// A refusal holds nothing of the text, so it is safe to log.
+/// It holds nothing of the text or of the pointer, so it is safe to log: a reason and an index, or
+/// which bound was broken, the length counted and the bound. A caller that wants an error of its
+/// own makes it from this one at the call, with `map_err` or a `From` of its own, where it holds
+/// the text and the format.
 ///
 /// Both variants are `#[non_exhaustive]`, so that a member can be added to either, and a program
 /// cannot make one:
@@ -53,27 +57,34 @@ pub enum Constraint {
 ///
 /// ```compile_fail,E0639
 /// use ltr8_jsonpointer::{Constraint, JsonPointerParserError};
-/// let _ = JsonPointerParserError::Constraint { constraint: Constraint::MaxLength, bound: None };
+/// let constraint = Constraint::MaxLength;
+/// let _ = JsonPointerParserError::Length { constraint, count: 2, bound: 1 };
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum JsonPointerParserError {
     /// The text is no pointer, or no fragment.
+    ///
+    /// A read gives it, and a write of a text ([`write_str`](crate::JsonPointerFormat::write_str)),
+    /// which judges the text as a read does. A write of a pointer or of tokens never gives it.
     #[non_exhaustive]
     Syntax {
         /// What is wrong.
         reason: Reason,
-        /// Where, in bytes from the start of what was read, which stands before a character.
+        /// Where, in bytes from the start of the text given, which stands before a character.
         index: usize,
     },
-    /// The text is of a length that the parser's options refuse, whatever else is wrong with it.
+    /// The text read, or the text a write would append, is of a length that the format's options
+    /// refuse, whatever else is wrong with it.
     #[non_exhaustive]
-    Constraint {
-        /// The option that is broken.
+    Length {
+        /// Which bound is broken: `MinLength` or `MaxLength`.
         constraint: Constraint,
-        /// The figure the text's length was held to, in code points: `min_length` or
-        /// `max_length`. It is the option's figure, and nothing of the text.
-        bound: Option<usize>,
+        /// The length, in code points: of the text a read was given, counted only for this
+        /// error, or of the text a write would have appended.
+        count: u64,
+        /// The bound in force, in code points: the format's `min_length` or `max_length`.
+        bound: u64,
     },
 }
 
@@ -100,13 +111,21 @@ impl fmt::Display for JsonPointerParserError {
                     write!(f, "a tilde that is not followed by 0 or 1, at byte {index}")
                 }
             },
-            Self::Constraint { constraint, .. } => match constraint {
-                Constraint::MinLength => {
-                    f.write_str("the text is shorter than min_length, in code points")
-                }
-                Constraint::MaxLength => {
-                    f.write_str("the text is longer than max_length, in code points")
-                }
+            Self::Length {
+                constraint,
+                count,
+                bound,
+            } => match constraint {
+                Constraint::MinLength => write!(
+                    f,
+                    "the text is {count} {}, shorter than min_length, {bound}",
+                    code_points(*count)
+                ),
+                Constraint::MaxLength => write!(
+                    f,
+                    "the text is {count} {}, longer than max_length, {bound}",
+                    code_points(*count)
+                ),
             },
         }
     }
@@ -114,7 +133,16 @@ impl fmt::Display for JsonPointerParserError {
 
 impl Error for JsonPointerParserError {}
 
-/// Options that make no parser. Its message says why.
+/// The unit of a count, in the singular for one.
+fn code_points(count: u64) -> &'static str {
+    if count == 1 {
+        "code point"
+    } else {
+        "code points"
+    }
+}
+
+/// Options that make no format. Its message says why.
 ///
 /// Its field is private, so that a program cannot make one, and a reason can be added:
 ///

@@ -2,15 +2,15 @@
 //! reading, but it holds nothing of the text, and a test that compared less would let a refused
 //! byte into it.
 
-use ltr8_jsonpointer::{JsonPointer, JsonPointerParser, JsonPointerParserError};
+use ltr8_jsonpointer::{Form, JsonPointerFormat, JsonPointerParserError};
 
 /// Each refusal of the syntax, by the text refused: its message, and its `Debug`. The text starts
 /// with a character beyond ASCII where the grammar admits one, so that no index is 0 by chance and
 /// each counts bytes.
 #[test]
 fn a_refusal_of_the_syntax_says_what_and_where_and_nothing_of_the_text() {
-    let pointer = |text: &[u8]| JsonPointer::parse(text).unwrap_err();
-    let fragment = |text: &[u8]| JsonPointer::parse_fragment(text).unwrap_err();
+    let pointer = |text: &[u8]| JsonPointerFormat::STANDARD.read(text).unwrap_err();
+    let fragment = |text: &[u8]| JsonPointerFormat::FRAGMENT.read(text).unwrap_err();
     let cases: [(_, &str, &str); 7] = [
         (
             pointer("\u{e9}/a".as_bytes()),
@@ -58,12 +58,12 @@ fn a_refusal_of_the_syntax_says_what_and_where_and_nothing_of_the_text() {
 #[test]
 fn a_refusal_holds_nothing_of_the_text() {
     for text in ["SECRET", "/SECRET~", "/\u{e9}SECRET~9"] {
-        let refusal = JsonPointer::parse(text).unwrap_err();
+        let refusal = JsonPointerFormat::STANDARD.read(text).unwrap_err();
         assert!(!refusal.to_string().contains("SECRET"));
         assert!(!format!("{refusal:?}").contains("SECRET"));
     }
-    let parser = JsonPointerParser::builder().max_length(3).build().unwrap();
-    let refusal = parser.parse("/SECRET").unwrap_err();
+    let format = JsonPointerFormat::builder().max_length(3).build().unwrap();
+    let refusal = format.read("/SECRET").unwrap_err();
     assert!(!refusal.to_string().contains("SECRET"));
     assert!(!format!("{refusal:?}").contains("SECRET"));
 }
@@ -73,58 +73,59 @@ fn a_refusal_holds_nothing_of_the_text() {
 #[test]
 fn a_refusal_of_a_length_carries_its_bound() {
     let figure = |error: JsonPointerParserError| match error {
-        JsonPointerParserError::Constraint { bound, .. } => bound,
+        JsonPointerParserError::Length { bound, .. } => bound,
         other => panic!("{other:?} is no constraint"),
     };
-    let default = JsonPointerParser::builder().build().unwrap();
+    let default = JsonPointerFormat::builder().build().unwrap();
     assert_eq!(
-        figure(
-            default
-                .parse(&format!("/{}", "a".repeat(1100)))
-                .unwrap_err()
-        ),
-        Some(1024)
+        figure(default.read(&format!("/{}", "a".repeat(1100))).unwrap_err()),
+        1024
     );
-    let fragment = JsonPointerParser::fragment_builder().build().unwrap();
-    assert_eq!(
-        figure(fragment.parse(&"a".repeat(9000)).unwrap_err()),
-        Some(8192)
-    );
+    let fragment = JsonPointerFormat::builder()
+        .form(Form::Fragment)
+        .build()
+        .unwrap();
+    assert_eq!(figure(fragment.read(&"a".repeat(9000)).unwrap_err()), 8192);
 }
 
-/// A refusal of an option says which, and holds no text and no number.
+/// A refusal of a length says which bound, the count and the bound, and holds no text.
 #[test]
 fn a_refusal_of_an_option_names_the_option() {
-    let longer = JsonPointerParser::builder().max_length(3).build().unwrap();
-    let shorter = JsonPointerParser::builder().min_length(5).build().unwrap();
-    let refusal = longer.parse("/\u{e9}\u{e9}\u{e9}").unwrap_err();
+    let longer = JsonPointerFormat::builder().max_length(3).build().unwrap();
+    let shorter = JsonPointerFormat::builder().min_length(5).build().unwrap();
+    let refusal = longer.read("/\u{e9}\u{e9}\u{e9}").unwrap_err();
     assert_eq!(
         refusal.to_string(),
-        "the text is longer than max_length, in code points"
+        "the text is 4 code points, longer than max_length, 3"
     );
     assert_eq!(
         format!("{refusal:?}"),
-        "Constraint { constraint: MaxLength, bound: Some(3) }"
+        "Length { constraint: MaxLength, count: 4, bound: 3 }"
     );
-    let refusal = shorter.parse("/\u{e9}").unwrap_err();
+    let refusal = shorter.read("/\u{e9}").unwrap_err();
     assert_eq!(
         refusal.to_string(),
-        "the text is shorter than min_length, in code points"
+        "the text is 2 code points, shorter than min_length, 5"
     );
     assert_eq!(
         format!("{refusal:?}"),
-        "Constraint { constraint: MinLength, bound: Some(5) }"
+        "Length { constraint: MinLength, count: 2, bound: 5 }"
+    );
+    // One is in the singular.
+    assert_eq!(
+        shorter.read("/").unwrap_err().to_string(),
+        "the text is 1 code point, shorter than min_length, 5"
     );
 }
 
-/// Options that make no parser say why, whole, and a parser shows its options.
+/// Options that make no format say why, whole, and a format shows its options.
 #[test]
-fn a_build_refusal_says_why_and_a_parser_shows_its_options() {
-    let build = |fragment: bool, min: usize, max: usize| {
+fn a_build_refusal_says_why_and_a_format_shows_its_options() {
+    let build = |fragment: bool, min: u64, max: u64| {
         let builder = if fragment {
-            JsonPointerParser::fragment_builder()
+            JsonPointerFormat::builder().form(Form::Fragment)
         } else {
-            JsonPointerParser::builder()
+            JsonPointerFormat::builder()
         };
         builder.min_length(min).max_length(max).build().unwrap_err()
     };
@@ -148,15 +149,19 @@ fn a_build_refusal_says_why_and_a_parser_shows_its_options() {
         assert_eq!(refusal.to_string(), message);
         assert_eq!(format!("{refusal:?}"), format!("BuildError({message:?})"));
     }
-    let parser = JsonPointerParser::builder().min_length(2).build().unwrap();
+    let format = JsonPointerFormat::builder().min_length(2).build().unwrap();
     assert_eq!(
-        format!("{parser:?}"),
-        "JsonPointerParser { kind: Pointer, min_length: Some(2), max_length: None }"
+        format!("{format:?}"),
+        "JsonPointerFormat { form: Text, min_length: 2, max_length: 1024 }"
     );
     assert_eq!(
-        format!("{:?}", JsonPointerParser::fragment_builder().max_length(7)),
-        "JsonPointerParserBuilder { parser: JsonPointerParser { kind: Fragment, min_length: None, \
-         max_length: Some(7) } }"
+        format!(
+            "{:?}",
+            JsonPointerFormat::builder()
+                .form(Form::Fragment)
+                .max_length(7)
+        ),
+        "JsonPointerFormatBuilder { form: Fragment, min_length: None, max_length: Some(7) }"
     );
 }
 
@@ -177,7 +182,7 @@ fn every_refusing_path_holds_nothing_of_the_text() {
             format!("/{piece}").repeat(2000).into_bytes(),
         ];
         for text in &bad {
-            refusals.push(JsonPointer::parse(text).unwrap_err());
+            refusals.push(JsonPointerFormat::STANDARD.read(text).unwrap_err());
         }
         let fragments: [Vec<u8>; 7] = [
             format!("/{piece}#").into_bytes(),
@@ -189,15 +194,15 @@ fn every_refusing_path_holds_nothing_of_the_text() {
             format!("/{}", "SECRET".repeat(2000)).into_bytes(),
         ];
         for text in &fragments {
-            refusals.push(JsonPointer::parse_fragment(text).unwrap_err());
+            refusals.push(JsonPointerFormat::FRAGMENT.read(text).unwrap_err());
         }
-        let options = JsonPointerParser::builder()
+        let options = JsonPointerFormat::builder()
             .min_length(100)
             .max_length(100)
             .build()
             .unwrap();
-        refusals.push(options.parse(piece).unwrap_err());
-        refusals.push(options.parse(piece.repeat(100).as_str()).unwrap_err());
+        refusals.push(options.read(piece).unwrap_err());
+        refusals.push(options.read(piece.repeat(100).as_str()).unwrap_err());
     }
     assert_eq!(refusals.len(), 30);
     for refusal in refusals {

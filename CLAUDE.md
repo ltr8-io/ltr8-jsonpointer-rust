@@ -2,9 +2,10 @@
 
 A Rust library that reads and writes JSON Pointers and their URI fragment identifiers, strictly.
 
-`src/read.rs` judges a text in layers, `src/pointer.rs` holds `JsonPointer`, `src/parser.rs` the
-parser, its options and the judging of a length, `src/token.rs` the questions of a token,
-`src/error.rs` the refusals, and `src/lib.rs` the exports. `examples/measure.rs` measures time and
+`src/read.rs` judges a text in layers, `src/pointer.rs` holds `JsonPointer`, `src/format.rs` the
+format, its options, its reads and writes and the judging of a length, `src/sink.rs` what a write
+appends to, `src/token.rs` the questions of a token, `src/error.rs` the refusals, and `src/lib.rs`
+the exports. `examples/measure.rs` measures time and
 memory.
 
 `README.md` is the account a consumer reads.
@@ -28,8 +29,10 @@ Five rules are the project's:
   so `JsonPointer` is a struct of the library's that holds the text. A text is anything that gives
   its bytes, and a token is a `str`. The library reads UTF-8 and percent-encoding itself, and
   never calls a host function that reads more than the RFC does.
-- **A read refuses with a typed error** that carries a stable reason and an index, or the option
-  broken. They are the contract between ports; the message is this port's own. No read panics.
+- **A read refuses with a typed error** that carries a stable reason and an index, or the bound
+  broken with its count and figure. They are the contract between ports; the message is this
+  port's own. No read or write panics. A caller's own error is made from it at the call, with
+  `map_err`: the format takes no refusal of the caller's.
 - **A change starts from an issue at the hub**, which a commit and a pull request name as
   `Refs ltr8-io/ltr8-jsonpointer#N` and never close: an issue that names ports is closed at the
   hub, when its fix is released in every port it names. No issue is opened here, and no pull
@@ -139,7 +142,7 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the 122 of `lone_surrogates`**, which the
   port declares it lacks, with the 16 of `ENCODING` among them: no `str` of Rust's holds a lone
-  surrogate, so a token to write that has one cannot be made. The 508 of `octets` run too, since a
+  surrogate, so a token to write that has one cannot be made. The 522 of `octets` run too, since a
   read takes bytes that are no UTF-8 (`tests/hub`). The counts are asserted by family, by format
   and in all, and so is the README's table of capabilities, so a change of the pin changes them.
   The 4 cases that state an option below 0 run as refusals of the options, since a `usize` cannot
@@ -153,7 +156,7 @@ Each is easy to break silently; the test that holds it is named.
   of one, is refused for that whatever else is wrong (`the_length_is_refused_whatever_else_is_wrong`
   and the suite's `choice-length-limit`). The length is counted in code points by
   ltr8-unicode-units, which reads nothing of a text that its size settles
-  (`the_length_is_judged_in_code_points`, a unit test of `src/parser.rs`), and a text of 1 GiB of
+  (`the_length_is_judged_in_code_points`, a unit test of `src/format.rs`), and a text of 1 GiB of
   zeros that no read touches is refused for its length
   (`a_text_of_any_size_is_refused_for_its_size_alone`).
 - **The default maximum is 1,024 code points for a pointer and 8,192 for a fragment, and the
@@ -166,10 +169,45 @@ Each is easy to break silently; the test that holds it is named.
 - **A text is counted as it is written**, `~0` as two and `%C3%A9` as six, and a character as one,
   whatever its octets (the same tests, and
   `a_text_shorter_than_min_length_is_refused_and_one_as_long_is_read`).
-- **Options that are not allowed or admit nothing make no parser**, with the message that says
-  which, and options that admit something do (`options_that_admit_nothing_make_no_parser`,
-  `options_that_admit_something_make_a_parser`, `the_bound_and_the_default_are_each_kinds_own`). A
-  setter called twice keeps the second (`an_option_given_twice_keeps_the_second`).
+- **Options that are not allowed or admit nothing make no format**, with the message that says
+  which, and options that admit something do (`options_that_admit_nothing_make_no_format`,
+  `options_that_admit_something_make_a_format`, `the_bound_and_the_default_are_each_kinds_own`). A
+  setter called twice keeps the second (`an_option_given_twice_keeps_the_second`). The accessors
+  answer the options in force, and a format built again from them is equal
+  (`a_format_built_again_from_its_accessors_is_equal`,
+  `two_formats_are_equal_where_their_options_in_force_are`).
+- **The reads of one format agree**: `read`, `read_str`, `read_value`, each `try_` form and
+  `is_valid` read the same texts and refuse each with the same error (`ask` in `tests/hub`, of every
+  case; `every_read_of_a_text_octets_and_a_slice_answers_alike`). `read_str` answers the caller's
+  own text, borrowed (`the_text_as_given_is_the_callers_own`), and the fold is called once a token,
+  in order, never for a text refused (`the_fold_is_handed_each_token_once_in_order`).
+- **The write rule**: what a format reads it writes, to a text that reads back to an equal
+  pointer, but where a bound on the length judges the spelling; a write is held to the bounds by
+  what it would append, and a refused write appends nothing
+  (`what_a_format_reads_it_writes_but_where_a_length_judges_the_spelling`,
+  `a_write_is_held_to_the_bounds_and_a_refused_one_writes_nothing`, and each accepted case of the
+  suite in `tests/hub`). `write_str` writes the text as given where `read_str` reads it, and
+  refuses it with the read's error, its index too, which `tests/hub` asks of every case of a text
+  (`the_text_as_given_is_written_where_it_is_read`,
+  `a_ranged_write_of_a_text_gives_the_reads_index_of_the_same_range`). A write is asked under every
+  format of the suite's options (`a_write_is_asked_under_every_format_of_the_suites_options`), keeps
+  what the sink held and changes nothing when refused
+  (`a_write_keeps_what_the_sink_held_and_a_refused_one_changes_nothing`), and is handed the default
+  values (`a_write_is_handed_the_default_values_and_answers_them`).
+- **The cases of `choice-length-limit` that version 3 of the case format added are answered**,
+  until the reader reads version 3: `tests/lengths/cases.rs` states the 203 of them, with the two
+  spellings out of bounds, and asks each through every read and write
+  (`the_cases_of_choice_length_limit_that_version_3_added_are_answered`,
+  `a_wrong_answer_in_the_table_fails`).
+- **A check of a write counts no further than the first character that takes it past `max_length`**,
+  and a refused write counts the whole text for its error
+  (`a_length_is_counted_no_further_than_past_its_most`, a unit test of `src/format.rs`,
+  `a_check_of_tokens_counts_no_further_than_past_its_bound`,
+  `a_write_far_past_its_bound_is_refused_with_its_whole_count`). A check answers as its write and
+  its read, and allocates nothing (`a_check_answers_as_its_write_and_read_and_allocates_nothing`).
+- **A caller binds one read and one write a type**, its own type through `read_value` and
+  `write_parts`, and makes its own error at the call (`tests/tie.rs`,
+  `a_caller_makes_its_own_error_holding_its_own_text`).
 - **The layers are the grammar of a fragment, the encoding, then the start and the escapes**, and
   the first fault of the lowest layer that has one is the refusal
   (`the_encoding_is_judged_before_the_start_and_the_escape`, the suite's `first-fault`, and
@@ -204,16 +242,17 @@ Each is easy to break silently; the test that holds it is named.
 - **A refusal says what it says, and holds nothing of the text**: each message and each `Debug` is
   compared whole (`a_refusal_of_the_syntax_says_what_and_where_and_nothing_of_the_text`,
   `a_refusal_holds_nothing_of_the_text`, `a_refusal_of_an_option_names_the_option`,
-  `a_build_refusal_says_why_and_a_parser_shows_its_options`).
+  `a_build_refusal_says_why_and_a_format_shows_its_options`).
 - **`Reason`, `Constraint` and `JsonPointerParserError` are `#[non_exhaustive]`**, and so are the
   two variants of `JsonPointerParserError`, which a `compile_fail` doctest on the type holds: a
   program cannot make one. `BuildError`'s field and `JsonPointer`'s are private, held by a
   `compile_fail` doctest each (`the_errors_and_their_enums_may_gain_a_member`).
-- **Every setter, `build` and the builders are `const`**, so a `static` holds a parser that uses
-  both options (`a_parser_and_a_builder_can_be_constants`). Every public type but the pointer is
-  `Copy`, `Eq` and `Hash` (`every_public_type_but_the_pointer_is_copy_eq_and_hash`), and the pointer
-  is `Clone`, `Eq`, `Hash`, `Default`, `Display` and `FromStr`
-  (`a_pointer_is_a_value_of_a_type_of_its_own`).
+- **Every setter, `build` and the builders are `const`**, so a `static` holds a format that uses
+  both options (`a_format_and_a_builder_can_be_constants`), and one format is shared between
+  threads unchanged (`a_format_is_shared_between_threads_and_does_not_change`). Every public type
+  but the pointer is `Copy`, `Eq` and `Hash`
+  (`every_public_type_but_the_pointer_is_copy_eq_and_hash`), and the pointer is `Clone`, `Eq`,
+  `Hash`, `Default`, `Display` and `FromStr` (`a_pointer_is_a_value_of_a_type_of_its_own`).
 - **Every public type is `Send`, `Sync`, `UnwindSafe` and `RefUnwindSafe`**
   (`the_types_are_send_sync_unwind_safe_and_debug`), a refusal has no `source`
   (`a_refusal_is_one_error_with_no_source`), and a read gives the library's one error and does not
@@ -221,11 +260,18 @@ Each is easy to break silently; the test that holds it is named.
 - **The library has one dependency, ltr8-unicode-units**
   (`the_library_has_one_dependency_and_it_is_ltr8_unicode_units`), and needs no standard library but
   `alloc`, which the dependency needs too: CI builds for `thumbv7m-none-eabi`.
-- **`is_valid` allocates nothing, and `parse` allocates once**, a `String` of the size of the
-  pointer's text, which is its capacity, and none for the empty pointer (`tests/allocations.rs`, a
-  counting allocator).
+- **`is_valid`, `read_str`, every check and every refusal allocate nothing, `read` allocates
+  once**, a `String` of the size of the pointer's text, which is its capacity, and none for the
+  empty pointer; a write allocates only what its sink grows by, and a fold one buffer for tokens
+  that hold an escape, in a fragment a `~` or a `%`, which grows at most once a token, and no text
+  of the whole pointer
+  (`tests/allocations.rs`, a counting allocator). The fold of a fragment is handed the tokens its
+  read makes (`the_fold_of_a_fragment_is_handed_the_tokens_its_read_makes`).
+- **An index and a count are exact** past a character of four octets and octets that are no UTF-8,
+  an index in bytes from the start of the text given and a count in code points
+  (`an_index_and_a_count_are_exact_past_wide_characters_and_ill_formed_octets`).
 - **The UTF-8 of every character and of every leading octet is Table 3-7's**, for a pointer and
-  for a fragment, `is_valid` and `parse`, against `str::from_utf8`
+  for a fragment, `is_valid` and `read`, against `str::from_utf8`
   (`every_character_and_leading_octet_is_judged_as_the_host_does`).
 - **A pointer is written as a `String` is, and pads to a width**
   (`a_pointer_pads_as_a_string_does`).

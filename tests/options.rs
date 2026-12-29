@@ -1,22 +1,23 @@
-//! The options: which make a parser, which do not, and what a parser is equal to.
+//! The options: which make a format, which do not, what a format answers of them, and what it is
+//! equal to.
 
-use ltr8_jsonpointer::{BuildError, JsonPointerParser, JsonPointerParserBuilder};
+use ltr8_jsonpointer::{BuildError, Form, JsonPointerFormat, JsonPointerFormatBuilder};
 
-type Build = fn(Option<usize>, Option<usize>) -> Result<JsonPointerParser, BuildError>;
+type Build = fn(Option<u64>, Option<u64>) -> Result<JsonPointerFormat, BuildError>;
 
-fn pointer(min: Option<usize>, max: Option<usize>) -> Result<JsonPointerParser, BuildError> {
-    set(JsonPointerParser::builder(), min, max).build()
+fn pointer(min: Option<u64>, max: Option<u64>) -> Result<JsonPointerFormat, BuildError> {
+    set(JsonPointerFormat::builder(), min, max).build()
 }
 
-fn fragment(min: Option<usize>, max: Option<usize>) -> Result<JsonPointerParser, BuildError> {
-    set(JsonPointerParser::fragment_builder(), min, max).build()
+fn fragment(min: Option<u64>, max: Option<u64>) -> Result<JsonPointerFormat, BuildError> {
+    set(JsonPointerFormat::builder().form(Form::Fragment), min, max).build()
 }
 
 fn set(
-    mut builder: JsonPointerParserBuilder,
-    min: Option<usize>,
-    max: Option<usize>,
-) -> JsonPointerParserBuilder {
+    mut builder: JsonPointerFormatBuilder,
+    min: Option<u64>,
+    max: Option<u64>,
+) -> JsonPointerFormatBuilder {
     if let Some(min) = min {
         builder = builder.min_length(min);
     }
@@ -27,7 +28,7 @@ fn set(
 }
 
 #[test]
-fn options_that_admit_something_make_a_parser() {
+fn options_that_admit_something_make_a_format() {
     // Each end of each option, for each kind.
     for (build, bound, default) in [
         (pointer as Build, 8192, 1024),
@@ -46,18 +47,17 @@ fn options_that_admit_something_make_a_parser() {
 }
 
 #[test]
-fn options_that_admit_nothing_make_no_parser() {
+fn options_that_admit_nothing_make_no_format() {
     let above =
-        |kind: &str, bound: usize| format!("max_length is above {bound}, the most for a {kind}");
+        |kind: &str, bound: u64| format!("max_length is above {bound}, the most for a {kind}");
     for (build, bound, default, kind) in [
         (pointer as Build, 8192, 1024, "pointer"),
         (fragment as Build, 65536, 8192, "fragment"),
     ] {
         let refused = |min, max| build(min, max).unwrap_err().to_string();
         assert_eq!(refused(None, Some(bound + 1)), above(kind, bound));
-        assert_eq!(refused(None, Some(usize::MAX)), above(kind, bound));
+        assert_eq!(refused(None, Some(u64::MAX)), above(kind, bound));
         // Past 32 bits is refused and not cut to a smaller number.
-        #[cfg(target_pointer_width = "64")]
         assert_eq!(refused(None, Some((1 << 32) + 5)), above(kind, bound));
         assert_eq!(refused(Some(1), Some(0)), "min_length is above max_length");
         assert_eq!(
@@ -65,7 +65,7 @@ fn options_that_admit_nothing_make_no_parser() {
             "min_length is above max_length"
         );
         assert_eq!(
-            refused(Some(usize::MAX), None),
+            refused(Some(u64::MAX), None),
             "min_length is above max_length"
         );
         assert_eq!(
@@ -92,7 +92,7 @@ fn the_bound_and_the_default_are_each_kinds_own() {
 /// differ.
 #[test]
 fn an_option_given_twice_keeps_the_second() {
-    let twice = JsonPointerParser::builder()
+    let twice = JsonPointerFormat::builder()
         .max_length(10)
         .min_length(1)
         .max_length(20)
@@ -108,28 +108,32 @@ fn an_option_given_twice_keeps_the_second() {
     assert!(twice.is_valid(&long) && !twice.is_valid(&format!("{long}a")));
     assert!(!twice.is_valid("/"));
     // The first of two that cannot both be built is not the one judged.
-    let mended = JsonPointerParser::builder()
+    let mended = JsonPointerFormat::builder()
         .min_length(50)
         .min_length(5)
         .build();
     assert_eq!(mended, pointer(Some(5), None));
 }
 
-/// Two parsers are equal when they read the same kind of text and were made of the same options.
+/// Two formats are equal where they read the same form under the same bounds in force, so a
+/// bound given as its default makes the format of none.
 #[test]
-fn two_parsers_are_equal_when_made_of_the_same_options() {
+fn two_formats_are_equal_where_their_options_in_force_are() {
     assert_eq!(pointer(None, None), pointer(None, None));
     assert_eq!(pointer(Some(1), Some(2)), pointer(Some(1), Some(2)));
     assert_ne!(pointer(None, None), fragment(None, None));
     assert_ne!(pointer(Some(1), None), fragment(Some(1), None));
-    assert_ne!(pointer(None, None), pointer(Some(0), None));
-    assert_ne!(pointer(None, None), pointer(None, Some(1024)));
-    assert_ne!(fragment(None, None), fragment(None, Some(8192)));
+    assert_eq!(pointer(None, None), pointer(Some(0), None));
+    assert_eq!(pointer(None, None), pointer(None, Some(1024)));
+    assert_eq!(pointer(None, None), Ok(JsonPointerFormat::STANDARD));
+    assert_eq!(fragment(None, None), fragment(None, Some(8192)));
+    assert_eq!(fragment(None, None), Ok(JsonPointerFormat::FRAGMENT));
+    assert_eq!(JsonPointerFormat::default(), JsonPointerFormat::STANDARD);
     assert_ne!(pointer(Some(1), Some(2)), pointer(Some(2), Some(3)));
     // The same options hash alike.
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-    let hash = |parser: &JsonPointerParser| {
-        BuildHasherDefault::<DefaultHasher>::default().hash_one(parser)
+    let hash = |format: &JsonPointerFormat| {
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(format)
     };
     assert_eq!(
         hash(&pointer(Some(1), Some(2)).unwrap()),
@@ -139,4 +143,34 @@ fn two_parsers_are_equal_when_made_of_the_same_options() {
         hash(&pointer(Some(1), Some(2)).unwrap()),
         hash(&pointer(Some(1), Some(3)).unwrap())
     );
+}
+
+/// The accessors answer the options in force, the defaults included, and a format built again
+/// from them is equal to the first.
+#[test]
+fn a_format_built_again_from_its_accessors_is_equal() {
+    assert_eq!(JsonPointerFormat::STANDARD.form(), Form::Text);
+    assert_eq!(JsonPointerFormat::STANDARD.min_length(), 0);
+    assert_eq!(JsonPointerFormat::STANDARD.max_length(), 1024);
+    assert_eq!(JsonPointerFormat::FRAGMENT.form(), Form::Fragment);
+    assert_eq!(JsonPointerFormat::FRAGMENT.max_length(), 8192);
+    for build in [pointer as Build, fragment as Build] {
+        for (min, max) in [
+            (None, None),
+            (Some(3), None),
+            (None, Some(7)),
+            (Some(2), Some(9)),
+        ] {
+            let format = build(min, max).unwrap();
+            let again = JsonPointerFormat::builder()
+                .form(format.form())
+                .min_length(format.min_length())
+                .max_length(format.max_length())
+                .build();
+            assert_eq!(again, Ok(format));
+        }
+    }
+    assert_eq!(pointer(Some(3), Some(7)).unwrap().min_length(), 3);
+    assert_eq!(pointer(Some(3), Some(7)).unwrap().max_length(), 7);
+    assert_eq!(fragment(Some(3), None).unwrap().max_length(), 8192);
 }

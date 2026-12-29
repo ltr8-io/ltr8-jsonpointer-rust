@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ltr8_jsonpointer::{
-    Constraint, JsonPointer, JsonPointerParser, JsonPointerParserError, Reason, array_index,
+    Constraint, Form, JsonPointer, JsonPointerFormat, JsonPointerParserError, Reason, array_index,
     is_after_last, is_array_index,
 };
 use serde_json::{Map, Value, json};
@@ -22,9 +22,9 @@ enum Said {
 
 /// How a case's options come out.
 enum Made {
-    Parser(JsonPointerParser),
+    Format(JsonPointerFormat),
     Refused,
-    /// An option that a `usize` holds no value for, so that no program can give it.
+    /// An option that a `u64` holds no value for, so that no program can give it.
     Unspeakable,
 }
 
@@ -108,7 +108,7 @@ fn the_port_answers_every_case() {
         "{} files, {ran} cases run, {} passed, {skipped} skipped for the capabilities \
          lone_surrogates \
          ({lone}) and ENCODING ({encoding}), {} faults; {unspeakable} of those run state an option \
-         that a usize cannot hold",
+         that a u64 cannot hold",
         suite.files,
         ran - failures.len(),
         suite.faults.len()
@@ -392,9 +392,9 @@ fn judge(case: &Case) -> Result<Asking, String> {
         return judge_value(case, value, fragment);
     }
     let made = make(fragment, &case.options)?;
-    let parser = match (made, &case.answer) {
-        (Made::Parser(_), Answer::Options) => return Err("the options are not refused".into()),
-        (Made::Parser(parser), _) => parser,
+    let format = match (made, &case.answer) {
+        (Made::Format(_), Answer::Options) => return Err("the options are not refused".into()),
+        (Made::Format(format), _) => format,
         (Made::Refused, Answer::Options) => return Ok(Asking::Asked),
         (Made::Unspeakable, Answer::Options) => return Ok(Asking::Unspeakable),
         _ => return Err("the options are refused".into()),
@@ -423,7 +423,7 @@ fn judge(case: &Case) -> Result<Asking, String> {
 
     // The same text inside a larger one, read from a slice of it, as if it were all there is.
     // What stands before and after changes no answer, and an index counts from the slice.
-    let mut said = vec![("bytes", ask(&parser, &text))];
+    let mut said = vec![("bytes", ask(&format, &text))];
     for (before, after) in [
         ("", ""),
         ("A", "A"),
@@ -437,28 +437,28 @@ fn judge(case: &Case) -> Result<Asking, String> {
         larger.extend(&text);
         larger.extend(after.as_bytes());
         let slice = &larger[before.len()..before.len() + text.len()];
-        said.push(("a slice of bytes", ask(&parser, slice)));
+        said.push(("a slice of bytes", ask(&format, slice)));
     }
     if let Some(text) = units {
-        said.push(("text", ask(&parser, text)));
-        said.push(("owned text", ask(&parser, &text.to_owned())));
+        said.push(("text", ask(&format, text)));
+        said.push(("owned text", ask(&format, &text.to_owned())));
     }
     // A plain read of a case with no option.
     if case.options.is_empty() {
         let plain = |text: &[u8]| {
             said_of(if fragment {
-                JsonPointer::parse_fragment(text)
+                JsonPointerFormat::FRAGMENT.read(text)
             } else {
-                JsonPointer::parse(text)
+                JsonPointerFormat::STANDARD.read(text)
             })
         };
         said.push(("the plain read of bytes", plain(&text)));
         if let Some(text) = units {
             said.push(("the plain read of a text", {
                 said_of(if fragment {
-                    JsonPointer::parse_fragment(text)
+                    JsonPointerFormat::FRAGMENT.read(text)
                 } else {
-                    JsonPointer::parse(text)
+                    JsonPointerFormat::STANDARD.read(text)
                 })
             }));
             if !fragment {
@@ -466,19 +466,19 @@ fn judge(case: &Case) -> Result<Asking, String> {
             }
         }
         let built = if fragment {
-            JsonPointerParser::fragment_builder().build()
+            JsonPointerFormat::builder().form(Form::Fragment).build()
         } else {
-            JsonPointerParser::builder().build()
+            JsonPointerFormat::builder().build()
         }
         .map_err(|e| e.to_string())?;
-        said.push(("a parser built with no option", ask(&built, &text)));
-        if built != parser {
-            return Err("a parser of no option is not the parser of the plain reads".into());
+        said.push(("a format built with no option", ask(&built, &text)));
+        if built != format {
+            return Err("a format of no option is not the format of the plain reads".into());
         }
         let plain_valid = if fragment {
-            JsonPointer::is_valid_fragment(&text)
+            JsonPointerFormat::FRAGMENT.is_valid(&text)
         } else {
-            JsonPointer::is_valid(&text)
+            JsonPointerFormat::STANDARD.is_valid(&text)
         };
         if plain_valid != accepted {
             return Err(format!("the plain is_valid answered {}", !accepted));
@@ -489,22 +489,57 @@ fn judge(case: &Case) -> Result<Asking, String> {
             return Err(format!("{entry}: expected {expected:?}, answered {said:?}"));
         }
     }
-    if parser.is_valid(&text) != accepted {
+    if format.is_valid(&text) != accepted {
         return Err(format!("is_valid answered {}", !accepted));
+    }
+    // The write of a text as given, of every case of a text: appended as given where the read
+    // takes it, or refused as the read refuses it, its index too, with nothing appended.
+    if let Some(given) = units {
+        let read = format.read(given).map(|_| ());
+        let mut into = String::from("held");
+        let mut octets = b"held".to_vec();
+        let answers = [
+            format.write_str(&mut into, given),
+            format.write_str(&mut octets, given),
+        ];
+        let wrote = if read.is_ok() {
+            format!("held{given}")
+        } else {
+            "held".to_owned()
+        };
+        if answers != [read; 2]
+            || into != wrote
+            || octets != wrote.as_bytes()
+            || format.is_writable_str(given) != read.is_ok()
+        {
+            return Err(format!(
+                "write_str: expected {read:?}, answered {answers:?}"
+            ));
+        }
     }
     if let (Answer::Accepted(_, written), Some(tokens)) = (&case.answer, tokens) {
         let written = written.as_deref().ok_or("states no written text")?;
-        let pointer = match parser.parse(&text) {
+        let pointer = match format.read(&text) {
             Ok(pointer) => pointer,
             Err(error) => return Err(format!("the read refuses an accepted text: {error:?}")),
         };
-        accepted_asks(&pointer, &tokens, written, fragment, &case.options)?;
+        accepted_asks(
+            &format,
+            &text,
+            &pointer,
+            &tokens,
+            written,
+            fragment,
+            &case.options,
+        )?;
     }
     Ok(Asking::Asked)
 }
 
 /// The questions that every accepted case of a pointer or a fragment asks.
 fn accepted_asks(
+    format: &JsonPointerFormat,
+    text: &[u8],
     pointer: &JsonPointer,
     tokens: &[String],
     written: &str,
@@ -519,20 +554,66 @@ fn accepted_asks(
     if wrote != written {
         return Err(format!("expected the text {written}, wrote {wrote}"));
     }
+    // The format writes what it read, and its parts, to the text stated, into a text and into
+    // octets; or refuses each alike, for a length, where its bound judges the spelling (the write
+    // rule's one exception), and writes nothing.
+    let mut into = String::from("before");
+    let mut octets = b"before".to_vec();
+    let by_value = format.write(&mut into, pointer);
+    let by_parts = format.write_parts(&mut String::new(), tokens);
+    let into_octets = format.write(&mut octets, pointer);
+    if by_value != by_parts || by_value != into_octets {
+        return Err(format!(
+            "the writes part: {by_value:?} {by_parts:?} {into_octets:?}"
+        ));
+    }
+    if format.is_writable(pointer) != by_value.is_ok()
+        || format.is_writable_parts(tokens) != by_value.is_ok()
+    {
+        return Err("is_writable answers otherwise than the write".into());
+    }
+    match by_value {
+        Ok(()) => {
+            if into != format!("before{written}") || octets != format!("before{written}").as_bytes()
+            {
+                return Err(format!("the format wrote {into}"));
+            }
+        }
+        Err(JsonPointerParserError::Length { count, .. }) => {
+            if into != "before" || octets != b"before" {
+                return Err("a refused write wrote".into());
+            }
+            if count != written.chars().count() as u64 {
+                return Err(format!("a write's length counted {count}"));
+            }
+            if format.is_valid(written) {
+                return Err("a write refused for a length its read admits".into());
+            }
+        }
+        Err(other) => return Err(format!("the format refused to write: {other:?}")),
+    }
+    // The text as given goes both ways under every option.
+    let mut again = String::new();
+    let as_given = std::str::from_utf8(text).map_err(|e| e.to_string())?;
+    format
+        .write_str(&mut again, as_given)
+        .map_err(|e| format!("write_str: {e:?}"))?;
+    if again != as_given {
+        return Err("write_str wrote another text".into());
+    }
     if !fragment && pointer.to_string() != written {
         return Err("Display wrote another text".into());
     }
     // The text written, read again under the case's `max_length` and no `min_length`.
     let mut builder = if fragment {
-        JsonPointerParser::fragment_builder()
+        JsonPointerFormat::builder().form(Form::Fragment)
     } else {
-        JsonPointerParser::builder()
+        JsonPointerFormat::builder()
     };
     if let Some(max) = options.get("max_length") {
-        builder =
-            builder.max_length(usize::try_from(max.as_u64().ok_or("no max_length")?).unwrap());
+        builder = builder.max_length(max.as_u64().ok_or("no max_length")?);
     }
-    let again = builder.build().map_err(|e| e.to_string())?.parse(written);
+    let again = builder.build().map_err(|e| e.to_string())?.read(written);
     if again.as_ref() != Ok(pointer) {
         return Err(format!("the text written reads as {again:?}"));
     }
@@ -591,6 +672,28 @@ fn judge_value(case: &Case, value: &Value, fragment: bool) -> Result<Asking, Str
     };
     if wrote != *written {
         return Err(format!("expected {written}, wrote {wrote}"));
+    }
+    // A write is asked of no option, so the format of the greatest bound writes the tokens, and
+    // the pointer of them, to the same text: a value the suite writes may be longer than the
+    // default bound, which a format's write is held to.
+    let format = if fragment {
+        JsonPointerFormat::builder()
+            .form(Form::Fragment)
+            .max_length(65536)
+    } else {
+        JsonPointerFormat::builder().max_length(8192)
+    }
+    .build()
+    .map_err(|e| e.to_string())?;
+    let (mut by_parts, mut by_value) = (String::new(), String::new());
+    format
+        .write_parts(&mut by_parts, &tokens)
+        .map_err(|e| format!("write_parts: {e:?}"))?;
+    format
+        .write(&mut by_value, &pointer)
+        .map_err(|e| format!("write: {e:?}"))?;
+    if by_parts != *written || by_value != *written {
+        return Err(format!("the format wrote {by_parts} and {by_value}"));
     }
     if pointer.tokens().collect::<Vec<_>>() != tokens {
         return Err("the pointer made gives other tokens".into());
@@ -663,9 +766,9 @@ fn byte_index(text: Option<&str>, octets: &[u8], index: usize) -> Result<usize, 
 
 fn make(fragment: bool, options: &Map<String, Value>) -> Result<Made, String> {
     let mut builder = if fragment {
-        JsonPointerParser::fragment_builder()
+        JsonPointerFormat::builder().form(Form::Fragment)
     } else {
-        JsonPointerParser::builder()
+        JsonPointerFormat::builder()
     };
     for (name, value) in options {
         if !matches!(name.as_str(), "min_length" | "max_length") {
@@ -675,7 +778,7 @@ fn make(fragment: bool, options: &Map<String, Value>) -> Result<Made, String> {
         }
         let number = value.as_i64().ok_or(format!("{name} is no whole number"))?;
         // A number below 0 cannot be given: the port is not asked it, and so refuses it.
-        let Ok(number) = usize::try_from(number) else {
+        let Ok(number) = u64::try_from(number) else {
             return Ok(Made::Unspeakable);
         };
         builder = match name.as_str() {
@@ -683,11 +786,46 @@ fn make(fragment: bool, options: &Map<String, Value>) -> Result<Made, String> {
             _ => builder.max_length(number),
         };
     }
-    Ok(builder.build().map_or(Made::Refused, Made::Parser))
+    Ok(builder.build().map_or(Made::Refused, Made::Format))
 }
 
-fn ask<T: AsRef<[u8]> + ?Sized>(parser: &JsonPointerParser, text: &T) -> Said {
-    said_of(parser.parse(text))
+/// Asks every read of the format, which agree: the read, the read of the text as given, the fold,
+/// each quiet form and the check. What `read` says is the answer.
+fn ask<T: AsRef<[u8]> + ?Sized>(format: &JsonPointerFormat, text: &T) -> Said {
+    let read = format.read(text);
+    let said = said_of(read.clone());
+    let str_read = format.read_str(text);
+    let folded = format.read_value(text, Vec::new(), |mut tokens, token| {
+        tokens.push(token.to_owned());
+        tokens
+    });
+    let quiet = format.try_read(text);
+    let quiet_str = format.try_read_str(text);
+    let quiet_folded = format.try_read_value(text, 0_usize, |count, _| count + 1);
+    let valid = format.is_valid(text);
+    let agreed = match &read {
+        Ok(pointer) => {
+            str_read
+                .as_ref()
+                .is_ok_and(|read| read.as_bytes() == text.as_ref())
+                && folded.as_ref().ok() == Some(&pointer.tokens().map(|t| t.into_owned()).collect())
+                && quiet.as_ref() == Some(pointer)
+                && quiet_str.is_some_and(|read| read.as_bytes() == text.as_ref())
+                && quiet_folded == Some(pointer.tokens().count())
+                && valid
+                && format.is_writable_str(str_read.as_ref().unwrap())
+        }
+        Err(error) => {
+            str_read.as_ref().err() == Some(error)
+                && folded.as_ref().err() == Some(error)
+                && quiet.is_none()
+                && quiet_str.is_none()
+                && quiet_folded.is_none()
+                && !valid
+        }
+    };
+    assert!(agreed, "the reads of {:?} part", text.as_ref());
+    said
 }
 
 fn said_of(answer: Result<JsonPointer, JsonPointerParserError>) -> Said {
@@ -704,7 +842,7 @@ fn said_of(answer: Result<JsonPointer, JsonPointerParserError>) -> Said {
             },
             index,
         ),
-        Err(JsonPointerParserError::Constraint { constraint, .. }) => {
+        Err(JsonPointerParserError::Length { constraint, .. }) => {
             Said::Constraint(match constraint {
                 Constraint::MinLength => "min_length",
                 Constraint::MaxLength => "max_length",

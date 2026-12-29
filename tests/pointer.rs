@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
-use ltr8_jsonpointer::JsonPointer;
+use ltr8_jsonpointer::{JsonPointer, JsonPointerFormat};
 
 fn read(text: &str) -> JsonPointer {
-    JsonPointer::parse(text).expect(text)
+    JsonPointerFormat::STANDARD.read(text).expect(text)
 }
 
 fn tokens(pointer: &JsonPointer) -> Vec<String> {
@@ -25,7 +25,7 @@ fn the_pointer_of_no_token() {
     assert_eq!(empty.to_fragment(), "");
     assert_eq!(tokens(&empty), Vec::<String>::new());
     assert_eq!(empty, read(""));
-    assert_eq!(empty, JsonPointer::parse_fragment("").unwrap());
+    assert_eq!(empty, JsonPointerFormat::FRAGMENT.read("").unwrap());
     assert_eq!(empty, JsonPointer::from_tokens(Vec::<String>::new()));
     assert_eq!(empty, "".parse().unwrap());
     // It has no parent, which is no pointer of one token without a token.
@@ -90,8 +90,8 @@ fn a_pointer_is_made_of_tokens() {
 fn equal_pointers_have_one_hash_and_the_others_are_apart() {
     let ones = [
         read("/a~1b"),
-        JsonPointer::parse_fragment("/a~1b").unwrap(),
-        JsonPointer::parse_fragment("/a%7E1b").unwrap(),
+        JsonPointerFormat::FRAGMENT.read("/a~1b").unwrap(),
+        JsonPointerFormat::FRAGMENT.read("/a%7E1b").unwrap(),
         JsonPointer::from_tokens(["a/b"]),
         JsonPointer::default().child("a/b"),
         read("/a~1b").clone(),
@@ -163,8 +163,11 @@ fn each_ascii_character_as_a_token() {
         };
         // The tilde and the slash are plain in a fragment, and are escaped as in a pointer.
         assert_eq!(pointer.to_fragment(), fragment, "{byte}");
-        assert_eq!(JsonPointer::parse_fragment(&fragment).unwrap(), pointer);
-        assert_eq!(JsonPointer::parse(&text).unwrap(), pointer);
+        assert_eq!(
+            JsonPointerFormat::FRAGMENT.read(&fragment).unwrap(),
+            pointer
+        );
+        assert_eq!(JsonPointerFormat::STANDARD.read(&text).unwrap(), pointer);
         assert_eq!(tokens(&pointer), [c.to_string()]);
     }
 }
@@ -175,7 +178,7 @@ fn a_fragment_is_written_with_the_fewest_encodings_and_read_with_any() {
         JsonPointer::from_tokens(["c%d", "e^f", "\u{e9}", "\u{20ac}", "\u{1F600}", " ", ""]);
     let fragment = "/c%25d/e%5Ef/%C3%A9/%E2%82%AC/%F0%9F%98%80/%20/";
     assert_eq!(pointer.to_fragment(), fragment);
-    assert_eq!(JsonPointer::parse_fragment(fragment).unwrap(), pointer);
+    assert_eq!(JsonPointerFormat::FRAGMENT.read(fragment).unwrap(), pointer);
     // Every spelling that encodes more, in either case of the digits, is the same pointer.
     for spelling in [
         "%2Fc%25d/e%5ef/%c3%a9/%e2%82%ac/%f0%9f%98%80/%20/",
@@ -183,14 +186,14 @@ fn a_fragment_is_written_with_the_fewest_encodings_and_read_with_any() {
         "%2f%63%25%64%2f%65%5e%66%2f%c3%a9%2f%e2%82%ac%2f%f0%9f%98%80%2f%20%2f",
     ] {
         assert_eq!(
-            JsonPointer::parse_fragment(spelling).unwrap(),
+            JsonPointerFormat::FRAGMENT.read(spelling).unwrap(),
             pointer,
             "{spelling}"
         );
     }
     // A tilde that is written as `%7E` is an escape, and `~%30` is one.
     assert_eq!(
-        tokens(&JsonPointer::parse_fragment("/%7E0%7E1/~%31").unwrap()),
+        tokens(&JsonPointerFormat::FRAGMENT.read("/%7E0%7E1/~%31").unwrap()),
         ["~/", "/"]
     );
 }

@@ -1,10 +1,12 @@
 //! Reads and writes JSON Pointers, RFC 6901, as text, and their URI fragment identifiers.
 //!
-//! - [`JsonPointer`] is a pointer. It is read by [`JsonPointer::parse`] and
-//!   [`JsonPointer::parse_fragment`], made of tokens by [`JsonPointer::from_tokens`], and written
-//!   by [`JsonPointer::as_str`] and [`JsonPointer::to_fragment`].
-//! - [`JsonPointerParser`] reads one of the two kinds of text under a limit of length.
-//! - [`JsonPointerParserError`] says why a text is refused, and where.
+//! - [`JsonPointerFormat`] reads a pointer's text or a URI fragment identifier, and writes a
+//!   pointer as one, under bounds on the length: [`JsonPointerFormat::STANDARD`] and
+//!   [`JsonPointerFormat::FRAGMENT`] are the two forms of no other option, and
+//!   [`JsonPointerFormat::builder`] makes another.
+//! - [`JsonPointer`] is a pointer, made of tokens by [`JsonPointer::from_tokens`], and its text and
+//!   fragment are [`JsonPointer::as_str`] and [`JsonPointer::to_fragment`].
+//! - [`JsonPointerParserError`] says why a text is refused, and where, or why a write is.
 //! - [`is_array_index`], [`array_index`] and [`is_after_last`] answer what section 4 says of a
 //!   token.
 //!
@@ -14,9 +16,9 @@
 //! ltr8-unicode-units both use.
 //!
 //! ```
-//! use ltr8_jsonpointer::JsonPointer;
+//! use ltr8_jsonpointer::JsonPointerFormat;
 //!
-//! let pointer = JsonPointer::parse("/foo/0")?;
+//! let pointer = JsonPointerFormat::STANDARD.read("/foo/0")?;
 //! assert_eq!(pointer.tokens().collect::<Vec<_>>(), ["foo", "0"]);
 //! assert_eq!(pointer.to_fragment(), "/foo/0");
 //! # Ok::<(), ltr8_jsonpointer::JsonPointerParserError>(())
@@ -28,14 +30,16 @@
 extern crate alloc;
 
 mod error;
-mod parser;
+mod format;
 mod pointer;
 mod read;
+mod sink;
 mod token;
 
 pub use error::{BuildError, Constraint, JsonPointerParserError, Reason};
-pub use parser::{JsonPointerParser, JsonPointerParserBuilder};
+pub use format::{Form, JsonPointerFormat, JsonPointerFormatBuilder};
 pub use pointer::JsonPointer;
+pub use sink::Sink;
 pub use token::{array_index, is_after_last, is_array_index};
 
 /// Runs the examples of the README as tests.
