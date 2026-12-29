@@ -219,3 +219,55 @@ fn every_refusing_path_holds_nothing_of_the_text() {
         assert!(refusal.source().is_none());
     }
 }
+
+/// No refusal's words, its message or its `Debug`, hold three characters of `~`, `/` or `%` in a
+/// row taken from the input: of texts made of those three and others, read as a pointer and as a
+/// fragment under bounds that refuse some for their length, and written as given. The words are
+/// the library's own and say nothing of the text.
+#[test]
+fn no_refusal_holds_three_characters_of_the_input_s_punctuation() {
+    let pieces = [
+        "~", "/", "%", "~~", "//", "%%", "~/%", "a", "%2F", "%7E", "\u{e9}", " ", "#",
+    ];
+    let formats = [
+        JsonPointerFormat::STANDARD,
+        JsonPointerFormat::FRAGMENT,
+        JsonPointerFormat::builder().max_length(4).build().unwrap(),
+        JsonPointerFormat::builder()
+            .form(Form::Fragment)
+            .min_length(9)
+            .build()
+            .unwrap(),
+    ];
+    let mut seed: u64 = 0x0050_554E_4354;
+    let mut next = |end: usize| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % end
+    };
+    let mut refused = 0;
+    for _ in 0..20_000 {
+        let text: String = (0..1 + next(8))
+            .map(|_| pieces[next(pieces.len())])
+            .collect();
+        let runs: Vec<&str> = (0..text.len().saturating_sub(2))
+            .filter_map(|at| text.get(at..at + 3))
+            .filter(|run| run.chars().all(|c| matches!(c, '~' | '/' | '%')))
+            .collect();
+        for format in formats {
+            let errors = [
+                format.read(&text).err(),
+                format.write_str(&mut String::new(), &text).err(),
+            ];
+            for error in errors.into_iter().flatten() {
+                refused += 1;
+                let words = format!("{error} {error:?}");
+                for run in &runs {
+                    assert!(!words.contains(run), "{words:?} holds {run:?} of {text:?}");
+                }
+            }
+        }
+    }
+    assert!(refused > 50_000, "{refused}");
+}
