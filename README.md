@@ -110,7 +110,7 @@ given, and stands before a character. The same UTF-8 gives the same answer as a 
 Every read of one format reads the same texts, and refuses each with the same error. The fold is
 called once a token, in order, only after the whole text is judged, and never for a text refused.
 A token with no escape is borrowed from the text, and one with an escape, in a fragment a `~` or a
-`%`, is decoded into one buffer the read reuses.
+`%`, is decoded into one buffer the read reuses, which grows at most once a token.
 
 **What a write writes.** A pointer's text is its one text. A fragment is written with the fewest
 percent-encodings: each octet of the text's UTF-8 that the grammar admits is itself, and every other
@@ -318,10 +318,10 @@ text, and a write allocates only what its sink grows by, which tests count. The 
 allocates nothing.
 
 A check of a write, `is_writable` or `is_writable_parts`, counts the text it would write no further
-than one code point past `max_length`, so that its cost is bounded by the format and not by the
-value: of a pointer of one token, it took 3.1 us under `STANDARD` and 8.4 us under `FRAGMENT`
-whether the pointer was of 8,192 octets, 1,000,000 or 100,000,000 (`writable-far` and
-`writable-fragment-far`). A refused write counts the whole text again, for its error's `count`.
+than the first character that takes it past `max_length`, so that what it reads is bounded by the
+format and not by the value: of a pointer of one token, it took 3.1 us under `STANDARD` and 8.4 us
+under `FRAGMENT` whether the pointer was of 8,192 octets, 1,000,000 or 100,000,000 (`writable-far`
+and `writable-fragment-far`). A refused write counts the whole text again, for its error's `count`.
 
 ## Requirements
 

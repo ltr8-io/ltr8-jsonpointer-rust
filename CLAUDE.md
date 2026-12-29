@@ -199,9 +199,10 @@ Each is easy to break silently; the test that holds it is named.
   spellings out of bounds, and asks each through every read and write
   (`the_cases_of_choice_length_limit_that_version_3_added_are_answered`,
   `a_wrong_answer_in_the_table_fails`).
-- **A check of a write counts no further than past `max_length`**, and a refused write counts the
-  whole text for its error (`a_length_is_counted_no_further_than_past_its_most`, a unit test of
-  `src/format.rs`, `a_check_of_tokens_counts_no_further_than_past_its_bound`,
+- **A check of a write counts no further than the first character that takes it past `max_length`**,
+  and a refused write counts the whole text for its error
+  (`a_length_is_counted_no_further_than_past_its_most`, a unit test of `src/format.rs`,
+  `a_check_of_tokens_counts_no_further_than_past_its_bound`,
   `a_write_far_past_its_bound_is_refused_with_its_whole_count`). A check answers as its write and
   its read, and allocates nothing (`a_check_answers_as_its_write_and_read_and_allocates_nothing`).
 - **A caller binds one read and one write a type**, its own type through `read_value` and
@@ -250,8 +251,8 @@ Each is easy to break silently; the test that holds it is named.
   both options (`a_format_and_a_builder_can_be_constants`), and one format is shared between
   threads unchanged (`a_format_is_shared_between_threads_and_does_not_change`). Every public type
   but the pointer is `Copy`, `Eq` and `Hash`
-  (`every_public_type_but_the_pointer_is_copy_eq_and_hash`), and the pointer is `Clone`, `Eq`, `Hash`, `Default`, `Display` and `FromStr`
-  (`a_pointer_is_a_value_of_a_type_of_its_own`).
+  (`every_public_type_but_the_pointer_is_copy_eq_and_hash`), and the pointer is `Clone`, `Eq`,
+  `Hash`, `Default`, `Display` and `FromStr` (`a_pointer_is_a_value_of_a_type_of_its_own`).
 - **Every public type is `Send`, `Sync`, `UnwindSafe` and `RefUnwindSafe`**
   (`the_types_are_send_sync_unwind_safe_and_debug`), a refusal has no `source`
   (`a_refusal_is_one_error_with_no_source`), and a read gives the library's one error and does not
@@ -262,7 +263,8 @@ Each is easy to break silently; the test that holds it is named.
 - **`is_valid`, `read_str`, every check and every refusal allocate nothing, `read` allocates
   once**, a `String` of the size of the pointer's text, which is its capacity, and none for the
   empty pointer; a write allocates only what its sink grows by, and a fold one buffer for tokens
-  that hold an escape, in a fragment a `~` or a `%`, and no text of the whole pointer
+  that hold an escape, in a fragment a `~` or a `%`, which grows at most once a token, and no text
+  of the whole pointer
   (`tests/allocations.rs`, a counting allocator). The fold of a fragment is handed the tokens its
   read makes (`the_fold_of_a_fragment_is_handed_the_tokens_its_read_makes`).
 - **An index and a count are exact** past a character of four octets and octets that are no UTF-8,

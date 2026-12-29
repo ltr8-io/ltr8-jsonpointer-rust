@@ -169,15 +169,38 @@ fn a_fold_allocates_one_buffer_for_tokens_that_hold_an_escape() {
     assert_eq!(fold(fragment, "/a/bc/d"), (Ok(3), (0, 0, 0)));
     // A separator written `%2F` is no escape of a token.
     assert_eq!(fold(fragment, "%2Fa%2f%2Fbc"), (Ok(3), (0, 0, 0)));
-    for (format, text, tokens) in [
-        (standard, "/a~0/b~1", 2),
-        (fragment, "/a~0/b~1", 2),
-        (fragment, "/%41/%C3%A9/c", 3),
-        (fragment, "/%7E0%7e1/a", 2),
-        (fragment, &"/%41".repeat(2000), 2000),
+    // The buffer is made once, as large as the first token that holds an escape, and grows only
+    // for a later one that is longer as written: at most once a token, never within one.
+    let long = |unit: &str, count| format!("/{}", unit.repeat(count));
+    let wide = JsonPointerFormat::builder()
+        .max_length(8192)
+        .build()
+        .unwrap();
+    let wide_fragment = JsonPointerFormat::builder()
+        .form(ltr8_jsonpointer::Form::Fragment)
+        .max_length(65536)
+        .build()
+        .unwrap();
+    for (format, text, tokens, growths) in [
+        (standard, "/a~0/b~1".to_owned(), 2, 0),
+        (fragment, "/a~0/b~1".to_owned(), 2, 0),
+        (fragment, "/%41/%C3%A9/c".to_owned(), 3, 0),
+        (fragment, "/%7E0%7e1/a".to_owned(), 2, 0),
+        (fragment, "/%41".repeat(2000), 2000, 0),
+        (wide_fragment, long("%41", 20_000), 1, 0),
+        (wide_fragment, long("%C3%A9", 10_000), 1, 0),
+        (wide, long("~0", 4_000), 1, 0),
+        (wide_fragment, long("~1", 20_000), 1, 0),
+        (wide_fragment, format!("/%41{}", long("%41", 20_000)), 2, 1),
+        (wide, format!("/~0{}", long("~1", 4_000)), 2, 1),
     ] {
-        let (answer, (allocations, _, _)) = fold(format, text);
-        assert_eq!((answer, allocations), (Ok(tokens), 1), "{text}");
+        let (answer, (allocations, reallocations, _)) = fold(format, &text);
+        assert_eq!(
+            (answer, allocations, reallocations),
+            (Ok(tokens), 1, growths),
+            "{}",
+            &text[..text.len().min(20)]
+        );
     }
 }
 

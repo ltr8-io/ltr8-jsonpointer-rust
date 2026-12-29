@@ -210,7 +210,8 @@ impl JsonPointerFormat {
     /// the empty pointer, which has no token, answers `start`.
     ///
     /// A token is borrowed from the text where it holds no escape, and from one buffer the read
-    /// reuses where it does: in a fragment, an escape is a `~` or a `%`.
+    /// reuses where it does, which grows at most once a token: in a fragment, an escape is a `~` or
+    /// a `%`.
     ///
     /// ```
     /// use ltr8_jsonpointer::JsonPointerFormat;
@@ -325,14 +326,14 @@ impl JsonPointerFormat {
     }
 
     /// Whether [`write`](Self::write) writes the pointer. It spells nothing, allocates nothing,
-    /// and counts no further than one code point past `max_length`.
+    /// and counts no further than the first character that takes it past `max_length`.
     #[must_use]
     pub fn is_writable(&self, pointer: &JsonPointer) -> bool {
         self.within(self.spelled(pointer.as_str(), self.max_length))
     }
 
     /// Whether [`write_parts`](Self::write_parts) writes the tokens. It spells nothing, allocates
-    /// nothing, and counts no further than one code point past `max_length`.
+    /// nothing, and counts no further than the first character that takes it past `max_length`.
     #[must_use]
     pub fn is_writable_parts<P: AsRef<str>>(&self, tokens: &[P]) -> bool {
         self.within(self.spelled_tokens(tokens, self.max_length))
@@ -620,6 +621,9 @@ where
         let raw = &rest[..end];
         folded = if raw.contains('~') {
             decoded.clear();
+            // The decoded token is no longer than the token as written, so the buffer grows at
+            // most once a token.
+            decoded.reserve(raw.len());
             unescape_into(raw, &mut decoded);
             token(folded, &decoded)
         } else {
@@ -635,7 +639,8 @@ where
 /// Folds the function over the tokens of a judged fragment, each decoded. A token is found in the
 /// fragment as written, between two octets of `/`, each written as itself or as `%2F`, and is
 /// borrowed from it where it holds no `%` and no `~`; one that does is decoded into one buffer,
-/// which every token reuses. No `String` of the whole pointer is made.
+/// which every token reuses and which grows at most once a token. No `String` of the whole
+/// pointer is made.
 fn fold_fragment<A, F>(text: &[u8], start: A, mut token: F) -> Result<A, Fault>
 where
     F: FnMut(A, &str) -> A,
@@ -656,6 +661,9 @@ where
         let written = text.get(from..end).unwrap_or_default();
         let octets = if written.iter().any(|&byte| byte == b'%' || byte == b'~') {
             decoded.clear();
+            // The decoded token is no longer than the token as written, so the buffer grows at
+            // most once a token.
+            decoded.reserve(written.len());
             unescape_fragment_into(written, &mut decoded);
             decoded.as_slice()
         } else {
