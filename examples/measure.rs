@@ -16,6 +16,8 @@
 //!   written, shortened, lengthened.
 //! - `size-zero`: `octets` bytes of zero, more than the default limit of a pointer, refused by the
 //!   quiet read for their size alone. They are never touched.
+//! - `writable-far`, `writable-fragment-far`: a pointer of one token of `octets` bytes, asked by
+//!   the format of no option whether it is written, which counts no further than past its bound.
 
 use std::env;
 use std::hint::black_box;
@@ -35,7 +37,7 @@ fn main() {
         JsonPointerFormat::builder()
     };
     // A refusal for size is asked of the default limit and a text of any size.
-    let format = if what == "size-zero" {
+    let format = if what == "size-zero" || what.starts_with("writable") {
         builder.build()
     } else {
         builder.max_length(octets as u64).build()
@@ -141,6 +143,20 @@ fn main() {
             } else {
                 run(octets, 20, || pointer.child("b"), shown_pointer)
             }
+        }
+        "writable-far" | "writable-fragment-far" => {
+            let plain = if what.contains("fragment") {
+                JsonPointerFormat::FRAGMENT
+            } else {
+                JsonPointerFormat::STANDARD
+            };
+            let pointer = JsonPointer::from_tokens(["a".repeat(octets - 1)]);
+            run(
+                octets,
+                2_000,
+                || plain.is_writable(&pointer),
+                |a| format!("{a}"),
+            )
         }
         "size-zero" => {
             let text = vec![0u8; octets];

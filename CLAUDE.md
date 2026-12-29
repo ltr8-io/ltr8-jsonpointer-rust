@@ -186,8 +186,24 @@ Each is easy to break silently; the test that holds it is named.
   what it would append, and a refused write appends nothing
   (`what_a_format_reads_it_writes_but_where_a_length_judges_the_spelling`,
   `a_write_is_held_to_the_bounds_and_a_refused_one_writes_nothing`, and each accepted case of the
-  suite in `tests/hub`). `write_str` writes the text as given where `read_str` reads it
-  (`the_text_as_given_is_written_where_it_is_read`).
+  suite in `tests/hub`). `write_str` writes the text as given where `read_str` reads it, and
+  refuses it with the read's error, its index too, which `tests/hub` asks of every case of a text
+  (`the_text_as_given_is_written_where_it_is_read`,
+  `a_ranged_write_of_a_text_gives_the_reads_index_of_the_same_range`). A write is asked under every
+  format of the suite's options (`a_write_is_asked_under_every_format_of_the_suites_options`), keeps
+  what the sink held and changes nothing when refused
+  (`a_write_keeps_what_the_sink_held_and_a_refused_one_changes_nothing`), and is handed the default
+  values (`a_write_is_handed_the_default_values_and_answers_them`).
+- **The cases of `choice-length-limit` that version 3 of the case format added are answered**,
+  until the reader reads version 3: `tests/lengths/cases.rs` states the 203 of them, with the two
+  spellings out of bounds, and asks each through every read and write
+  (`the_cases_of_choice_length_limit_that_version_3_added_are_answered`,
+  `a_wrong_answer_in_the_table_fails`).
+- **A check of a write counts no further than past `max_length`**, and a refused write counts the
+  whole text for its error (`a_length_is_counted_no_further_than_past_its_most`, a unit test of
+  `src/format.rs`, `a_check_of_tokens_counts_no_further_than_past_its_bound`,
+  `a_write_far_past_its_bound_is_refused_with_its_whole_count`). A check answers as its write and
+  its read, and allocates nothing (`a_check_answers_as_its_write_and_read_and_allocates_nothing`).
 - **A caller binds one read and one write a type**, its own type through `read_value` and
   `write_parts`, and makes its own error at the call (`tests/tie.rs`,
   `a_caller_makes_its_own_error_holding_its_own_text`).
@@ -246,7 +262,12 @@ Each is easy to break silently; the test that holds it is named.
 - **`is_valid`, `read_str`, every check and every refusal allocate nothing, `read` allocates
   once**, a `String` of the size of the pointer's text, which is its capacity, and none for the
   empty pointer; a write allocates only what its sink grows by, and a fold one buffer for tokens
-  that hold an escape (`tests/allocations.rs`, a counting allocator).
+  that hold an escape, in a fragment a `~` or a `%`, and no text of the whole pointer
+  (`tests/allocations.rs`, a counting allocator). The fold of a fragment is handed the tokens its
+  read makes (`the_fold_of_a_fragment_is_handed_the_tokens_its_read_makes`).
+- **An index and a count are exact** past a character of four octets and octets that are no UTF-8,
+  an index in bytes from the start of the text given and a count in code points
+  (`an_index_and_a_count_are_exact_past_wide_characters_and_ill_formed_octets`).
 - **The UTF-8 of every character and of every leading octet is Table 3-7's**, for a pointer and
   for a fragment, `is_valid` and `read`, against `str::from_utf8`
   (`every_character_and_leading_octet_is_judged_as_the_host_does`).

@@ -157,14 +157,100 @@ fn a_write_allocates_only_what_the_sink_grows_by() {
     assert_eq!(octets, b"/a~1b/%C3%A9/x");
 }
 
-/// A fold allocates nothing for tokens of no escape, and one buffer for those of one.
+/// A fold allocates nothing for tokens of no escape, and one buffer for those of one, which in a
+/// fragment is a `~` or a `%`: no text of the whole pointer is made.
 #[test]
 fn a_fold_allocates_one_buffer_for_tokens_that_hold_an_escape() {
-    let (answer, count) =
-        counted(|| JsonPointerFormat::STANDARD.read_value("/a/bc/d", 0, |n, _| n + 1));
-    assert_eq!((answer, count), (Ok(3), (0, 0, 0)));
-    let (answer, count) =
-        counted(|| JsonPointerFormat::STANDARD.read_value("/a~0/b~1", 0, |n, _| n + 1));
-    assert_eq!(answer, Ok(2));
-    assert_eq!(count.0, 1, "{count:?}");
+    let fold = |format: JsonPointerFormat, text: &str| {
+        counted(|| format.read_value(text, 0, |n, _| n + 1))
+    };
+    let (standard, fragment) = (JsonPointerFormat::STANDARD, JsonPointerFormat::FRAGMENT);
+    assert_eq!(fold(standard, "/a/bc/d"), (Ok(3), (0, 0, 0)));
+    assert_eq!(fold(fragment, "/a/bc/d"), (Ok(3), (0, 0, 0)));
+    // A separator written `%2F` is no escape of a token.
+    assert_eq!(fold(fragment, "%2Fa%2f%2Fbc"), (Ok(3), (0, 0, 0)));
+    for (format, text, tokens) in [
+        (standard, "/a~0/b~1", 2),
+        (fragment, "/a~0/b~1", 2),
+        (fragment, "/%41/%C3%A9/c", 3),
+        (fragment, "/%7E0%7e1/a", 2),
+        (fragment, &"/%41".repeat(2000), 2000),
+    ] {
+        let (answer, (allocations, _, _)) = fold(format, text);
+        assert_eq!((answer, allocations), (Ok(tokens), 1), "{text}");
+    }
+}
+
+/// A check answers true exactly where its write or its read succeeds, and allocates nothing, over
+/// generated tokens and texts under formats of several bounds, and of a pointer far past its bound.
+#[test]
+fn a_check_answers_as_its_write_and_read_and_allocates_nothing() {
+    let pool = [
+        "",
+        "a",
+        "~",
+        "/",
+        "%",
+        "%41",
+        " ",
+        "\u{e9}",
+        "\u{1F600}",
+        "~2",
+    ];
+    let formats = [
+        JsonPointerFormat::STANDARD,
+        JsonPointerFormat::FRAGMENT,
+        JsonPointerFormat::builder()
+            .min_length(3)
+            .max_length(7)
+            .build()
+            .unwrap(),
+        JsonPointerFormat::builder()
+            .form(ltr8_jsonpointer::Form::Fragment)
+            .min_length(4)
+            .max_length(13)
+            .build()
+            .unwrap(),
+    ];
+    let mut seed: u64 = 0x0043_4845_434B;
+    let mut next = |end: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % end
+    };
+    for _ in 0..4_000 {
+        let tokens: Vec<String> = (0..next(4))
+            .map(|_| (0..next(4)).map(|_| pool[next(pool.len())]).collect())
+            .collect();
+        let pointer = ltr8_jsonpointer::JsonPointer::from_tokens(&tokens);
+        let text: String = (0..next(6)).map(|_| pool[next(pool.len())]).collect();
+        for format in formats {
+            let (checks, count) = counted(|| {
+                [
+                    format.is_writable(&pointer),
+                    format.is_writable_parts(&tokens),
+                    format.is_writable_str(&text),
+                    format.is_valid(&text),
+                    format.is_valid(text.as_bytes()),
+                ]
+            });
+            assert_eq!(count, (0, 0, 0));
+            let wrote = [
+                format.write(&mut String::new(), &pointer).is_ok(),
+                format.write_parts(&mut Vec::new(), &tokens).is_ok(),
+                format.write_str(&mut String::new(), &text).is_ok(),
+                format.read(&text).is_ok(),
+                format.read(text.as_bytes()).is_ok(),
+            ];
+            assert_eq!(checks, wrote, "{format:?} {tokens:?} {text:?}");
+        }
+    }
+    let far = ltr8_jsonpointer::JsonPointer::from_tokens(["\u{1F600}".repeat(100_000)]);
+    let (checks, count) = counted(|| {
+        [
+            JsonPointerFormat::STANDARD.is_writable(&far),
+            JsonPointerFormat::FRAGMENT.is_writable(&far),
+            JsonPointerFormat::FRAGMENT.is_writable_parts(&[far.as_str()]),
+        ]
+    });
+    assert_eq!((checks, count), ([false; 3], (0, 0, 0)));
 }

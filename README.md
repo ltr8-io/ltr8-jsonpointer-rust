@@ -109,8 +109,8 @@ given, and stands before a character. The same UTF-8 gives the same answer as a 
 
 Every read of one format reads the same texts, and refuses each with the same error. The fold is
 called once a token, in order, only after the whole text is judged, and never for a text refused.
-A token with no escape is borrowed from the text, and one with an escape is decoded into one buffer
-the read reuses; a fragment that holds a `%` is decoded first into one `String`.
+A token with no escape is borrowed from the text, and one with an escape, in a fragment a `~` or a
+`%`, is decoded into one buffer the read reuses.
 
 **What a write writes.** A pointer's text is its one text. A fragment is written with the fewest
 percent-encodings: each octet of the text's UTF-8 that the grammar admits is itself, and every other
@@ -317,6 +317,12 @@ check and every refusal allocate nothing, `read` makes one `String` of the size 
 text, and a write allocates only what its sink grows by, which tests count. The empty pointer
 allocates nothing.
 
+A check of a write, `is_writable` or `is_writable_parts`, counts the text it would write no further
+than one code point past `max_length`, so that its cost is bounded by the format and not by the
+value: of a pointer of one token, it took 3.1 us under `STANDARD` and 8.4 us under `FRAGMENT`
+whether the pointer was of 8,192 octets, 1,000,000 or 100,000,000 (`writable-far` and
+`writable-fragment-far`). A refused write counts the whole text again, for its error's `count`.
+
 ## Requirements
 
 - Rust 1.85 or later, edition 2024.
@@ -359,7 +365,12 @@ gives the policy in full.
 
 `ltr8-jsonpointer` is written for [TSON](https://tson.io) (Typed Schema Object Notation), which
 addresses its values by JSON Pointer. It knows nothing of TSON and is useful without it. This port
-was written from the hub's documents and its conformance suite, and from RFC 6901.
+was written from the hub's documents, its
+[surface](https://github.com/ltr8-io/ltr8-jsonpointer/blob/main/docs/surface.md) and its
+[differences](https://github.com/ltr8-io/ltr8-jsonpointer/blob/main/docs/differences.md); from its
+conformance suite and the suite's
+[contract](https://github.com/ltr8-io/ltr8-jsonpointer/blob/main/conformance/cases/README.md); and
+from the standard, RFC 6901, with RFC 3986 for the fragment.
 
 ## Licence
 

@@ -1,4 +1,5 @@
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::str;
 
 use ltr8_unicode_units::{
@@ -56,7 +57,13 @@ pub enum Form {
 ///
 /// A format is `Copy`, `Send` and `Sync`, holds nothing of what it read, and has `const`
 /// construction, so a `static` holds one. Two formats are equal where their options are, as the
-/// accessors answer them.
+/// accessors answer them. Its fields are private, so that a program makes one only through the
+/// builder, which refuses options that admit nothing:
+///
+/// ```compile_fail,E0451
+/// use ltr8_jsonpointer::{Form, JsonPointerFormat};
+/// let _ = JsonPointerFormat { form: Form::Text, min_length: 9, max_length: 1 };
+/// ```
 ///
 /// ```
 /// use ltr8_jsonpointer::{Form, JsonPointer, JsonPointerFormat};
@@ -203,8 +210,7 @@ impl JsonPointerFormat {
     /// the empty pointer, which has no token, answers `start`.
     ///
     /// A token is borrowed from the text where it holds no escape, and from one buffer the read
-    /// reuses where it does. A fragment that holds a `%` is decoded first, into one `String` of its
-    /// pointer's text.
+    /// reuses where it does: in a fragment, an escape is a `~` or a `%`.
     ///
     /// ```
     /// use ltr8_jsonpointer::JsonPointerFormat;
@@ -271,7 +277,7 @@ impl JsonPointerFormat {
         pointer: &JsonPointer,
     ) -> Result<(), JsonPointerParserError> {
         let text = pointer.as_str();
-        self.held(self.spelled(text))?;
+        self.held(|most| self.spelled(text, most))?;
         match self.form {
             Form::Text => sink.append(text),
             Form::Fragment => append_fragment(sink, text),
@@ -292,7 +298,7 @@ impl JsonPointerFormat {
         sink: &mut S,
         tokens: &[P],
     ) -> Result<(), JsonPointerParserError> {
-        self.held(self.spelled_tokens(tokens))?;
+        self.held(|most| self.spelled_tokens(tokens, most))?;
         for token in tokens {
             append_token(sink, self.form, token.as_ref());
         }
@@ -318,17 +324,18 @@ impl JsonPointerFormat {
         Ok(())
     }
 
-    /// Whether [`write`](Self::write) writes the pointer. It spells nothing and allocates nothing.
+    /// Whether [`write`](Self::write) writes the pointer. It spells nothing, allocates nothing,
+    /// and counts no further than one code point past `max_length`.
     #[must_use]
     pub fn is_writable(&self, pointer: &JsonPointer) -> bool {
-        self.held(self.spelled(pointer.as_str())).is_ok()
+        self.within(self.spelled(pointer.as_str(), self.max_length))
     }
 
-    /// Whether [`write_parts`](Self::write_parts) writes the tokens. It spells nothing and
-    /// allocates nothing.
+    /// Whether [`write_parts`](Self::write_parts) writes the tokens. It spells nothing, allocates
+    /// nothing, and counts no further than one code point past `max_length`.
     #[must_use]
     pub fn is_writable_parts<P: AsRef<str>>(&self, tokens: &[P]) -> bool {
-        self.held(self.spelled_tokens(tokens)).is_ok()
+        self.within(self.spelled_tokens(tokens, self.max_length))
     }
 
     /// Whether [`write_str`](Self::write_str) writes the text, which is where
@@ -388,35 +395,51 @@ impl JsonPointerFormat {
     where
         F: FnMut(A, &str) -> A,
     {
-        if self.form == Form::Fragment && text.contains(&b'%') {
-            let decoded = read::text(Kind::Fragment, text)
-                .map_err(|(reason, index)| Fault::Syntax(reason, index))?;
-            return Ok(fold_tokens(&decoded, start, token));
+        match self.form {
+            // A pointer's text that was judged is UTF-8.
+            Form::Text => Ok(fold_tokens(judged_str(text)?, start, token)),
+            Form::Fragment => fold_fragment(text, start, token),
         }
-        // A pointer's text that was judged is UTF-8, and so is a fragment of no `%`, which is
-        // ASCII and its own pointer's text.
-        let text = judged_str(text)?;
-        Ok(fold_tokens(text, start, token))
     }
 
-    /// The length in code points of the text a write of a pointer of this text appends.
-    fn spelled(&self, text: &str) -> u64 {
+    /// The length in code points of the text a write of a pointer of this text appends, counted no
+    /// further than past `most`: a write that the length refuses is refused without its whole
+    /// text read, and only its error counts it all.
+    fn spelled(&self, text: &str, most: u64) -> u64 {
         // Summed in `u64`, since a fragment's text is up to three times its octets, which a
         // `usize` of 32 bits cannot always hold.
+        let mut length: u64 = 0;
         match self.form {
-            Form::Text => u64::try_from(text.chars().count()).unwrap_or(u64::MAX),
-            Form::Fragment => text.bytes().fold(0u64, |length, octet| {
-                length.saturating_add(fragment_width(octet))
-            }),
+            Form::Text => {
+                for _ in text.chars() {
+                    length = length.saturating_add(1);
+                    if length > most {
+                        break;
+                    }
+                }
+            }
+            Form::Fragment => {
+                for octet in text.bytes() {
+                    length = length.saturating_add(fragment_width(octet));
+                    if length > most {
+                        break;
+                    }
+                }
+            }
         }
+        length
     }
 
-    /// The length in code points of the text a write of these tokens appends.
-    fn spelled_tokens<P: AsRef<str>>(&self, tokens: &[P]) -> u64 {
+    /// The length in code points of the text a write of these tokens appends, counted no further
+    /// than past `most`, as `spelled` counts.
+    fn spelled_tokens<P: AsRef<str>>(&self, tokens: &[P], most: u64) -> u64 {
         let mut length: u64 = 0;
         for token in tokens {
             length = length.saturating_add(1);
             for c in token.as_ref().chars() {
+                if length > most {
+                    return length;
+                }
                 length = length.saturating_add(match (c, self.form) {
                     ('~' | '/', _) => 2,
                     (_, Form::Text) => 1,
@@ -426,16 +449,27 @@ impl JsonPointerFormat {
                     }
                 });
             }
+            if length > most {
+                return length;
+            }
         }
         length
     }
 
-    /// Holds a length to the bounds, `min_length` first.
-    fn held(&self, count: u64) -> Result<(), JsonPointerParserError> {
-        let (constraint, bound) = if count < self.min_length {
-            (Constraint::MinLength, self.min_length)
-        } else if count > self.max_length {
-            (Constraint::MaxLength, self.max_length)
+    /// Whether a length counted no further than past `max_length` is within the bounds.
+    fn within(&self, length: u64) -> bool {
+        self.min_length <= length && length <= self.max_length
+    }
+
+    /// Holds the length of what a write would append to the bounds, `min_length` first. `spell`
+    /// counts it no further than past the figure it is given; a length past `max_length` is
+    /// counted again in full, only for the error.
+    fn held(&self, spell: impl Fn(u64) -> u64) -> Result<(), JsonPointerParserError> {
+        let length = spell(self.max_length);
+        let (constraint, count, bound) = if length < self.min_length {
+            (Constraint::MinLength, length, self.min_length)
+        } else if length > self.max_length {
+            (Constraint::MaxLength, spell(u64::MAX), self.max_length)
         } else {
             return Ok(());
         };
@@ -598,6 +632,58 @@ where
     }
 }
 
+/// Folds the function over the tokens of a judged fragment, each decoded. A token is found in the
+/// fragment as written, between two octets of `/`, each written as itself or as `%2F`, and is
+/// borrowed from it where it holds no `%` and no `~`; one that does is decoded into one buffer,
+/// which every token reuses. No `String` of the whole pointer is made.
+fn fold_fragment<A, F>(text: &[u8], start: A, mut token: F) -> Result<A, Fault>
+where
+    F: FnMut(A, &str) -> A,
+{
+    let mut folded = start;
+    // A judged fragment that is not empty begins with a `/`, as itself or as `%2F`.
+    let Some(&first) = text.first() else {
+        return Ok(folded);
+    };
+    let mut from = if first == b'%' { 3 } else { 1 };
+    let ends = read::octets(Kind::Fragment, text)
+        .skip(1)
+        .filter(|&(octet, _)| octet == b'/')
+        .map(|(_, at)| at)
+        .chain(core::iter::once(text.len()));
+    let mut decoded: Vec<u8> = Vec::new();
+    for end in ends {
+        let written = text.get(from..end).unwrap_or_default();
+        let octets = if written.iter().any(|&byte| byte == b'%' || byte == b'~') {
+            decoded.clear();
+            unescape_fragment_into(written, &mut decoded);
+            decoded.as_slice()
+        } else {
+            written
+        };
+        // A judged fragment's octets are UTF-8, so the fault is not reached.
+        let decoded_token =
+            str::from_utf8(octets).map_err(|_| Fault::Syntax(Reason::Encoding, from))?;
+        folded = token(folded, decoded_token);
+        from = end + if text.get(end) == Some(&b'%') { 3 } else { 1 };
+    }
+    Ok(folded)
+}
+
+/// Decodes a token of a judged fragment as written: each `%` and two digits is its octet, and of
+/// those octets `~0` is `~` and `~1` is `/`, read from the left.
+fn unescape_fragment_into(written: &[u8], decoded: &mut Vec<u8>) {
+    let mut octets = read::octets(Kind::Fragment, written).map(|(octet, _)| octet);
+    while let Some(octet) = octets.next() {
+        decoded.push(match octet {
+            // A tilde of a judged pointer is followed by 0 or 1.
+            b'~' if octets.next() == Some(b'0') => b'~',
+            b'~' => b'/',
+            other => other,
+        });
+    }
+}
+
 /// Decodes a judged token: `~0` is `~` and `~1` is `/`, read from the left.
 pub(crate) fn unescape_into(token: &str, decoded: &mut String) {
     let mut rest = token;
@@ -662,9 +748,39 @@ mod tests {
             let mut written = String::new();
             format.write_parts(&mut written, &tokens).unwrap();
             let count = u64::try_from(written.chars().count()).unwrap();
-            assert_eq!(format.spelled_tokens(&tokens), count, "{written}");
+            assert_eq!(format.spelled_tokens(&tokens, u64::MAX), count, "{written}");
             let pointer = JsonPointer::from_tokens(tokens);
-            assert_eq!(format.spelled(pointer.as_str()), count, "{written}");
+            assert_eq!(
+                format.spelled(pointer.as_str(), u64::MAX),
+                count,
+                "{written}"
+            );
         }
+    }
+
+    /// A write's length is counted no further than the first figure past `most`, within a token
+    /// and between tokens, empty ones among them, so a check reads no more of a long value than
+    /// its bound needs; the figure is exact up to `most`.
+    #[test]
+    fn a_length_is_counted_no_further_than_past_its_most() {
+        let long = "a".repeat(5_000);
+        let wide = "\u{e9}".repeat(5_000);
+        let empty = vec![""; 5_000];
+        for form in [Form::Text, Form::Fragment] {
+            let format = JsonPointerFormat::builder().form(form).build().unwrap();
+            assert_eq!(format.spelled(&alloc::format!("/{long}"), 10), 11);
+            assert_eq!(format.spelled_tokens(&[&long], 10), 11);
+            assert_eq!(format.spelled_tokens(&empty, 10), 11);
+            assert_eq!(format.spelled(&"/".repeat(5_000), 10), 11);
+            assert_eq!(format.spelled(&alloc::format!("/{long}"), 5_001), 5_001);
+            assert_eq!(format.spelled_tokens(&empty, 5_000), 5_000);
+        }
+        // A character of a fragment's text counts as its encoding: `%C3%A9` is six.
+        assert_eq!(
+            JsonPointerFormat::FRAGMENT.spelled(&alloc::format!("/{wide}"), 10),
+            13
+        );
+        assert_eq!(JsonPointerFormat::FRAGMENT.spelled_tokens(&[&wide], 10), 13);
+        assert_eq!(JsonPointerFormat::STANDARD.spelled_tokens(&[&wide], 10), 11);
     }
 }

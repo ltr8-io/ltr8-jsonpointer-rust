@@ -492,6 +492,31 @@ fn judge(case: &Case) -> Result<Asking, String> {
     if format.is_valid(&text) != accepted {
         return Err(format!("is_valid answered {}", !accepted));
     }
+    // The write of a text as given, of every case of a text: appended as given where the read
+    // takes it, or refused as the read refuses it, its index too, with nothing appended.
+    if let Some(given) = units {
+        let read = format.read(given).map(|_| ());
+        let mut into = String::from("held");
+        let mut octets = b"held".to_vec();
+        let answers = [
+            format.write_str(&mut into, given),
+            format.write_str(&mut octets, given),
+        ];
+        let wrote = if read.is_ok() {
+            format!("held{given}")
+        } else {
+            "held".to_owned()
+        };
+        if answers != [read; 2]
+            || into != wrote
+            || octets != wrote.as_bytes()
+            || format.is_writable_str(given) != read.is_ok()
+        {
+            return Err(format!(
+                "write_str: expected {read:?}, answered {answers:?}"
+            ));
+        }
+    }
     if let (Answer::Accepted(_, written), Some(tokens)) = (&case.answer, tokens) {
         let written = written.as_deref().ok_or("states no written text")?;
         let pointer = match format.read(&text) {

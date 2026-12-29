@@ -165,6 +165,38 @@ fn the_fold_is_handed_each_token_once_in_order() {
     assert_eq!(borrowed, [true, false]);
 }
 
+/// The fold of a fragment is handed, token by token, the tokens its read makes: a separator
+/// written as `/` or as `%2F` of either case, and an escape written as itself or encoded, in part
+/// or whole. It refuses exactly where the read does, with the same error.
+#[test]
+fn the_fold_of_a_fragment_is_handed_the_tokens_its_read_makes() {
+    let pieces = [
+        "/", "%2F", "%2f", "a", "~0", "~1", "%7E0", "%7e1", "~%30", "%7E%31", "%C3%A9", "%41",
+        "%25", "-", "~", "%7E", "%C3", "%",
+    ];
+    let mut random = Random(0x0000_464F_4C44);
+    let (mut read, mut refused) = (0, 0);
+    for _ in 0..30_000 {
+        let text: String = (0..random.below(7))
+            .map(|_| random.one_of(&pieces))
+            .collect();
+        let folded = JsonPointerFormat::FRAGMENT.read_value(&text, Vec::new(), |mut all, token| {
+            all.push(token.to_owned());
+            all
+        });
+        let tokens = JsonPointerFormat::FRAGMENT
+            .read(&text)
+            .map(|pointer| pointer.tokens().map(|t| t.into_owned()).collect::<Vec<_>>());
+        assert_eq!(folded, tokens, "{text}");
+        if folded.is_ok() {
+            read += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    assert!(read > 5_000 && refused > 5_000, "{read} {refused}");
+}
+
 /// A pointer is written in the form, into a text and into octets alike, after what the sink held.
 #[test]
 fn a_pointer_is_written_in_the_form_into_a_text_or_octets() {

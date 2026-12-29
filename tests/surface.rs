@@ -27,6 +27,7 @@ fn the_types_are_send_sync_unwind_safe_and_debug() {
     everywhere::<BuildError>();
     everywhere::<Reason>();
     everywhere::<Constraint>();
+    everywhere::<Form>();
 }
 
 fn copy_eq_hash<T: Copy + Eq + Hash>() {}
@@ -40,6 +41,7 @@ fn every_public_type_but_the_pointer_is_copy_eq_and_hash() {
     copy_eq_hash::<BuildError>();
     copy_eq_hash::<Reason>();
     copy_eq_hash::<Constraint>();
+    copy_eq_hash::<Form>();
 }
 
 fn value<T: Clone + Eq + Hash + Default + Display + FromStr<Err = JsonPointerParserError>>() {}
