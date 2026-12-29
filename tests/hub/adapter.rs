@@ -378,17 +378,10 @@ fn pointer() -> Box<dyn Asks> {
     f.writes.push(asks!(shown => |v| v.as_str().to_string()));
     f.writes.push(asks!(shown => |v| v.to_string()));
     f.refusals = refusals();
-    f.unasked = [
-        "builder",
-        "STANDARD",
-        "FRAGMENT",
-        "form",
-        "min_length",
-        "max_length",
-    ]
-    .iter()
-    .map(|m| (*m, MADE_BY))
-    .collect();
+    f.unasked = ["builder", "form", "min_length", "max_length"]
+        .iter()
+        .map(|m| (*m, MADE_BY))
+        .collect();
     f.reaches = vec![
         "JsonPointerFormatBuilder",
         "BuildError",
@@ -410,17 +403,10 @@ fn fragment() -> Box<dyn Asks> {
     writes(&mut f);
     f.writes.push(asks!(shown => |v| v.to_fragment()));
     f.refusals = refusals();
-    f.unasked = [
-        "builder",
-        "STANDARD",
-        "FRAGMENT",
-        "form",
-        "min_length",
-        "max_length",
-    ]
-    .iter()
-    .map(|m| (*m, MADE_BY))
-    .collect();
+    f.unasked = ["builder", "form", "min_length", "max_length"]
+        .iter()
+        .map(|m| (*m, MADE_BY))
+        .collect();
     f.reaches = vec![
         "JsonPointerFormatBuilder",
         "BuildError",
