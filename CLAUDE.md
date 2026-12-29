@@ -159,18 +159,19 @@ Each is easy to break silently; the test that holds it is named.
 - **Every case of the hub's suite runs and passes, but the 136 of `lone_surrogates`**, which the
   port declares it lacks, with the 30 of `LONE_SURROGATE` among them: no `str` of Rust's holds a
   lone surrogate, so neither a text nor a token to write that has one can be made. The 522 of
-  `octets` run too, since a read takes bytes that are no UTF-8. The cases run and skipped, and
-  every question asked, are held exactly to `tests/hub/counts.rs`, and the README's table of
-  capabilities to the cases each marks. The 4 cases that state an option below 0 run as refusals
-  of the options, since a `u64` cannot hold one, and the run lists them under `NOT HELD`
-  (`the_suite_passes`). Each case is asked of every entry point its shape requires, which
-  `tests/hub/adapter.rs` states and `tests/hub/counts.rs` counts exactly: every read of a text, its
-  octets and a range of each, every quiet read, check and fold, every write by value, by parts and
-  by text into a `String` and a `Vec<u8>`, the read back of what is written, and the questions of
-  the README's own sections, the parent, the child and the tokens of every pointer read among
-  them. A wrong answer of each entry point, a figure of a refusal, a write, a question left unasked
-  and each plant of the hub's tool are found (`tests/reader/hub_tests.rs`), and so is each hold of
-  the reader turned off (`each_hold_turned_off_lets_a_plant_pass`).
+  `octets` run too, since a read takes bytes that are no UTF-8. The cases run and skipped, and every
+  question asked, are held exactly to `tests/hub/counts.rs`, and the README's table of capabilities
+  to the cases each marks. The 4 cases that state an option below 0 build no options, since a `u64`
+  cannot hold one: the run counts them as asked nothing by a stated cause, and lists them under
+  `NOT HELD` (`the_suite_passes`). Each case is asked of every entry point its shape requires,
+  which `tests/hub/adapter.rs` states and `tests/hub/counts.rs` counts exactly: every read of a
+  text, its octets and a range of each, every quiet read, check and fold, every write by value, by
+  parts and by text into a `String` and a `Vec<u8>`, the read back of what is written, and the
+  questions of the README's own sections, the parent, the child and the tokens of every pointer
+  read among them.
+  A wrong answer of each entry point, a figure of a refusal, a write, a question left unasked and
+  each plant of the hub's tool are found (`tests/reader/hub_tests.rs`), and so is each hold of the
+  reader turned off (`each_hold_turned_off_lets_a_plant_pass`).
 - **The length is judged first, from the length of the text alone**: a text past a limit, or short
   of one, is refused for that whatever else is wrong (`the_length_is_refused_whatever_else_is_wrong`
   and the suite's `choice-length-limit`). The length is counted in code points by

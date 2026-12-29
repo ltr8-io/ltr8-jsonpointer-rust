@@ -260,16 +260,33 @@ fn tokens(v: &JsonPointer) -> Option<Vec<String>> {
 struct Folded {
     tokens: Vec<Json>,
     part: Option<Json>,
+    /// Where the next token's separator stands in the text.
+    at: usize,
 }
 
-/// Whether the fold of a text of this form borrows a token: one that holds no `~` and no `/`, of
-/// a pointer's text or of a fragment that holds no `%`, whose text holds it as it is.
-fn borrows(form: Form, text: &[u8], token: &str) -> bool {
-    !token.contains(['~', '/']) && (form == Form::Text || !text.contains(&b'%'))
+/// The length of the separator at `at` of a text of this form: a `/`, and in a fragment a `%2F`
+/// too, which the fold reads as one.
+fn separator(form: Form, text: &[u8], at: usize) -> Option<usize> {
+    match text.get(at..) {
+        Some([b'/', ..]) => Some(1),
+        Some([b'%', b'2', b'F' | b'f', ..]) if form == Form::Fragment => Some(3),
+        _ => None,
+    }
 }
 
+/// Each token is handed in order, so the fold finds the token as written after its separator.
+/// The fold borrows a token whose written text holds no `~`, and in a fragment no `%`: that text
+/// is the token itself. A fragment's token is borrowed even where `%` stands elsewhere in the
+/// text.
 fn fold(form: Form, text: &[u8], mut all: Folded, token: &str) -> Folded {
-    if all.part.is_none() && borrows(form, text, token) {
+    let from = all.at + separator(form, text, all.at).unwrap_or(0);
+    let end = (from..text.len())
+        .find(|&at| separator(form, text, at).is_some())
+        .unwrap_or(text.len());
+    let written = &text[from..end];
+    all.at = end;
+    let borrows = !written.contains(&b'~') && (form == Form::Text || !written.contains(&b'%'));
+    if all.part.is_none() && borrows {
         all.part = Some(crate::reader::adapter::handing(
             Json::Null,
             token.as_bytes(),
