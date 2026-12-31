@@ -40,7 +40,6 @@ Changed:
 - A write is held to the format's `min_length` and `max_length`, by the length of the text it would
   append, as a read is: `JsonPointerFormat::STANDARD` refuses to write a pointer of more than 1,024
   code points. `as_str`, `to_fragment` and `Display` are held to no bound.
-- A format given its default `max_length`, or a `min_length` of 0, is equal to one given none.
 - A refusal's message names the length and the bound: "the text is 4 code points, longer than
   max_length, 3".
 
