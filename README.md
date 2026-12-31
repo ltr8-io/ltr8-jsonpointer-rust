@@ -24,7 +24,7 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-ltr8-jsonpointer = "1.0"
+ltr8-jsonpointer = "1.1"
 ```
 
 ## Use
