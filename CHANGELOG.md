@@ -3,13 +3,10 @@
 What each version of `ltr8-jsonpointer` changed. Its `MAJOR.MINOR` is the project's, the same in
 every port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parser is replaced by a format, one value that reads a pointer and writes it under the same
 options (Refs ltr8-io/ltr8-io-standards#99). Each break below is against 1.0.0.
-
-The tests read the hub's suite at version 3 of the case format, through the reader the Rust ports
-share. The published crate is unchanged by it.
 
 Removed:
 
@@ -43,7 +40,6 @@ Changed:
 - A write is held to the format's `min_length` and `max_length`, by the length of the text it would
   append, as a read is: `JsonPointerFormat::STANDARD` refuses to write a pointer of more than 1,024
   code points. `as_str`, `to_fragment` and `Display` are held to no bound.
-- A format given its default `max_length`, or a `min_length` of 0, is equal to one given none.
 - A refusal's message names the length and the bound: "the text is 4 code points, longer than
   max_length, 3".
 
